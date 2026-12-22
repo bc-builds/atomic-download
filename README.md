@@ -29,7 +29,10 @@ El historial se guarda en `.atomic-download`, en tu carpeta de usuario.
 
 App nativa: baja los vídeos en el propio móvil, sin ordenador. Android 10 o más nuevo.
 
-- En cualquier app: **Compartir → Atomic Download** y elige calidad.
+- En cualquier app: **Compartir → Atomic Download** y baja directo, sin salir de donde estás. En «Ajustes» eliges
+  la calidad (de serie, 1080p) o que pregunte cada vez.
+- Avisa al terminar; tocando el aviso se abre el vídeo. Se puede compartir desde el aviso o desde su casilla.
+- «Bajar solo con wifi» pausa las descargas si te quedas sin wifi y las sigue al volver.
 - Se guardan en `Descargas/Atomic Download`. Las descargas siguen aunque cambies de app.
 - yt-dlp se actualiza solo una vez al día, al abrir la app.
 - Si un vídeo pide iniciar sesión, la app te abre la web para entrar en tu cuenta. La sesión se queda en el móvil
@@ -40,6 +43,15 @@ Para compilarla (JDK 17 o más nuevo y SDK de Android):
     cd android && ./gradlew assembleRelease
 
 Los APK salen en `android/app/build/outputs/apk/release/` (`arm64-v8a` es el de casi todos los móviles).
+
+### APK automático
+
+Con cada cambio en `main`, GitHub Actions compila y publica una versión en **Releases** (`.github/workflows/android.yml`).
+Necesita un secreto llamado `FIRMA`: el zip con `firma.properties` y el `.jks`, en base64. Sin él compila, pero no publica.
+La app avisa de las versiones nuevas solo si el repositorio es público.
+
+### Firma
+
 Para firmar siempre con la misma clave, y poder actualizar sin desinstalar, crea `android/firma.properties`
 con `archivo`, `alias` y `clave`. No subas nunca ese archivo ni el `.jks`.
 

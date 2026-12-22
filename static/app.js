@@ -116,6 +116,25 @@ function ponerFoto(img, src, fallo) {
   if (src) img.src = src; else img.removeAttribute('src');
 }
 
+// Cuánto ocupará cada opción. Elige formato con el mismo criterio que la descarga; null si la web no lo dice.
+function peso(calidad) {
+  const f = video.formatos ?? [];
+  if (calidad === 'audio') return video.duracion ? video.duracion * 245000 / 8 : null;   // MP3 a la máxima calidad
+  const mejor = (lista, ...criterios) => [...lista].sort((a, b) => {
+    for (const c of criterios) { const d = c(b) - c(a); if (d) return d; }
+    return 0;
+  })[0];
+  const res = calidad === 'max' ? video.calidades[0] : +calidad;
+  const v = mejor(f.filter(x => x.video !== 'none' && x.res === res),
+    x => x.fps ?? 0, x => /^(avc|h264)/.test(x.video ?? ''), x => x.tbr ?? 0);
+  if (!v?.bytes) return null;
+  if (v.audio !== 'none') return v.bytes;
+  const a = mejor(f.filter(x => x.video === 'none' && x.audio !== 'none'),
+    x => /^(mp4a|aac)/.test(x.audio ?? ''), x => x.tbr ?? 0);
+  return v.bytes + (a?.bytes ?? 0);
+}
+const megas = b => b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`;
+
 function mostrar() {
   ponerFoto($('ficha').querySelector('img'), video.miniatura, () => $('ficha').classList.add('sinfoto'));
   $('ficha').classList.toggle('sinfoto', !video.miniatura);
@@ -126,7 +145,8 @@ function mostrar() {
   $('calidades').replaceChildren(...opciones.map(([valor, texto], i) => {
     const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span');
     Object.assign(r, { type: 'radio', name: 'calidad', value: valor, checked: i === 0 });
-    s.textContent = texto;
+    const b = peso(valor);
+    s.textContent = b ? `${texto} ~${megas(b)}` : texto;
     l.append(r, s);
     return l;
   }));
@@ -151,7 +171,7 @@ function textoEstado(t) {
     return [`Bajando ${t.fase}`, t.velocidad && (t.velocidad < 1e6 ? `${Math.ceil(t.velocidad / 1e3)} KB/s` : `${(t.velocidad / 1e6).toFixed(1)} MB/s`),
       t.restante != null && `quedan ${duracion(t.restante)}`].filter(Boolean).join(' / ');
   }
-  return { 'en cola': 'En cola', preparando: 'Preparando…', procesando: 'Montando archivo…',
+  return { 'en cola': 'En cola', esperando: 'Esperando al wifi', preparando: 'Preparando…', procesando: 'Montando archivo…',
     listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3' }[t.calidad] || t.calidad + 'p'), cancelado: 'Cancelado', error: t.error }[t.estado];
 }
 
@@ -159,17 +179,20 @@ function casilla(t) {
   const e = document.createElement('article');
   e.className = 'casilla';
   e.id = 't' + t.id;
-  e.innerHTML = `<div class="trama"><img alt="" referrerpolicy="no-referrer"></div><h3><span class="banda"></span></h3>
+  e.innerHTML = `<div class="trama" hidden><img alt="" referrerpolicy="no-referrer"></div><h3><span class="banda"></span></h3>
     <p class="pct" hidden></p><p class="estado"><span class="banda"></span></p><div class="acciones"></div><i class="avance"></i>`;
-  const trama = e.querySelector('.trama');
-  trama.hidden = !t.miniatura;
-  ponerFoto(trama.firstElementChild, t.miniatura, () => { trama.hidden = true; });
-  e.querySelector('h3 span').textContent = t.titulo;
   return e;
 }
 
 function actualizar(e, t) {
   const activo = !['listo', 'error', 'cancelado'].includes(t.estado);
+  e.querySelector('h3 span').textContent = t.titulo;
+  if (e.foto !== t.miniatura) {   // en la descarga rápida, título y foto llegan después
+    e.foto = t.miniatura;
+    const trama = e.querySelector('.trama');
+    trama.hidden = !t.miniatura;
+    ponerFoto(trama.firstElementChild, t.miniatura, () => { trama.hidden = true; });
+  }
   const pct = t.estado === 'bajando' ? t.porcentaje : null;
   e.querySelector('.pct').hidden = pct == null;
   e.querySelector('.pct').textContent = pct == null ? '' : Math.floor(pct) + '%';
@@ -187,12 +210,16 @@ function actualizar(e, t) {
     a.textContent = t.archivos.length > 1 ? `${i + 1}` : local || nativo ? 'Ver ▶' : 'Guardar aquí ↓';
     return a;
   });
+  const boton = (texto, alPulsar) => {
+    const r = document.createElement('button');
+    Object.assign(r, { type: 'button', className: 'accion', textContent: texto, onclick: alPulsar });
+    acciones.push(r);
+  };
+  if (nativo && t.estado === 'listo') boton('Compartir', () => nativo.compartir(t.id));
+  if (t.estado === 'esperando') boton('Bajar ya', async () => {
+    try { await api(`/api/trabajos/${t.id}/ya`, 'POST'); await refrescar(); } catch (err) { avisar(err.message); }
+  });
   if (t.estado === 'error') {
-    const boton = (texto, alPulsar) => {
-      const r = document.createElement('button');
-      Object.assign(r, { type: 'button', className: 'accion', textContent: texto, onclick: alPulsar });
-      acciones.push(r);
-    };
     const otraVez = async () => {
       try {
         await api(`/api/trabajos/${t.id}/reintentar`, 'POST', { navegador: $('navegador').value });
@@ -211,6 +238,24 @@ function actualizar(e, t) {
   };
   e.querySelector('.acciones').replaceChildren(...acciones, b);
 }
+
+async function mirarNovedad() {
+  const n = await api('/api/novedad').catch(() => null);
+  if (!n) return;
+  $('novedad').firstElementChild.textContent = `Hay versión nueva: ${n.version}`;
+  $('novedad').lastElementChild.onclick = () => nativo.actualizar(n.url);
+  $('novedad').hidden = false;
+}
+
+// ---- ajustes (solo Android) ----
+async function cargarAjustes() {
+  const a = await api('/api/ajustes');
+  $('rapida').value = a.rapida;
+  $('soloWifi').checked = a.soloWifi;
+  $('ajustes').hidden = false;
+}
+$('ajustes').addEventListener('change', () =>
+  api('/api/ajustes', 'POST', { rapida: $('rapida').value, soloWifi: $('soloWifi').checked }).catch(e => avisar(e.message)));
 
 async function refrescar() {
   clearTimeout(temporizador);
@@ -233,7 +278,7 @@ api('/api/config').then(c => {
   local = c.local;
   $('sesion').hidden = !local;
   $('cuentas').hidden = !nativo;
-  if (nativo) pintarCuentas();
+  if (nativo) { pintarCuentas(); cargarAjustes(); mirarNovedad(); }
   $('carpeta').firstElementChild.textContent = 'Se guarda en ' + c.carpeta;
   $('carpeta').hidden = false;
 }).catch(e => avisar(e.message)).then(refrescar);

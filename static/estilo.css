@@ -40,8 +40,15 @@ summary::-webkit-details-marker { display: none; }
 details label { display: inline-block; background: var(--n); padding: 3px 10px; margin-top: 10px; }
 select { height: 36px; padding: 0 10px; }
 #aviso { margin: 20px 0 0; }
+#novedad { margin: 20px 0 0; display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--b); background: var(--n); }
+#novedad .accion { align-self: stretch; margin: 0; border-width: 0 0 0 1px; }
 #entrar { display: block; margin-top: 10px; }
-#cuentas { margin-top: 20px; }
+#ajustes { margin-top: 20px; }
+#ajustes select { display: block; width: 100%; height: 44px; margin-top: 4px; }
+#ajustes .marca { display: flex; align-items: center; gap: 12px; width: fit-content; min-height: 44px; cursor: pointer; }
+.marca input { appearance: none; flex: none; width: 22px; height: 22px; margin: 0; border: 1px solid var(--b); background: var(--n); }
+.marca input:checked { background: var(--b); box-shadow: inset 0 0 0 4px var(--n); }
+#cuentas { margin-top: 12px; }
 #cuentas p { margin: 10px 0; }
 #cuentas > div { display: flex; flex-direction: column; }
 .cuenta { display: flex; justify-content: space-between; align-items: center; background: var(--n);

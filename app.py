@@ -132,8 +132,14 @@ def analizar(url, navegador):
             "cantidad": len(entradas),
             "calidades": CALIDADES_LISTA,
         }
-    alturas = {f["height"] for f in info.get("formats") or []
-               if f.get("height") and f.get("vcodec") != "none"}
+    # La calidad es el lado corto, como la entiende yt-dlp: un vertical de 1080x1920 es 1080p
+    duracion = info.get("duration") or 0
+    formatos = [{
+        "res": min(f["width"], f["height"]) if f.get("height") and f.get("width") else f.get("height"),
+        "video": f.get("vcodec"), "audio": f.get("acodec"), "fps": f.get("fps"), "tbr": f.get("tbr"),
+        "bytes": f.get("filesize") or f.get("filesize_approx") or (f.get("tbr") or 0) * duracion * 125 or None,
+    } for f in info.get("formats") or [] if not f.get("has_drm")]
+    alturas = {f["res"] for f in formatos if f["res"] and f["video"] != "none"}
     return {
         "titulo": info.get("title") or url,
         "autor": info.get("uploader") or info.get("extractor_key"),
@@ -141,6 +147,7 @@ def analizar(url, navegador):
         "duracion": info.get("duration"),
         "cantidad": 1,
         "calidades": sorted(alturas, reverse=True),
+        "formatos": formatos,
     }
 
 

@@ -25,7 +25,10 @@ import kotlin.concurrent.write
 class ErrorUsuario(mensaje: String, val sesion: String? = null) : Exception(mensaje)
 
 class Trabajo(
-    val url: String, val calidad: String, val titulo: String, val miniatura: String?, val lista: Boolean,
+    val url: String, val calidad: String,
+    @Volatile var titulo: String, @Volatile var miniatura: String?, @Volatile var lista: Boolean,
+    /** Compartida desde otra app: aún no sabemos ni el título */
+    val rapida: Boolean = false,
     val id: String = UUID.randomUUID().toString().replace("-", ""),
 ) {
     @Volatile var estado = "en cola"
@@ -36,6 +39,9 @@ class Trabajo(
     @Volatile var error: String? = null
     @Volatile var sesion: String? = null
     @Volatile var cancelado = false
+    /** «Bajar ya»: no esperar al wifi */
+    @Volatile var conDatos = false
+    @Volatile var pausado = false
     @Volatile var archivos: List<Pair<String, Uri>> = emptyList()
 
     val activo get() = !cancelado && estado !in setOf("listo", "error")
@@ -51,7 +57,7 @@ class Trabajo(
         .put("sesion", sesion ?: JSONObject.NULL)
         .put("archivos", JSONArray(archivos.map { it.first }))
 
-    fun paraGuardar() = json().put("url", url).put("lista", lista)
+    fun paraGuardar() = json().put("url", url).put("lista", lista).put("rapida", rapida)
         .put("uris", JSONArray(archivos.map { it.second.toString() }))
 
     companion object {
@@ -60,7 +66,7 @@ class Trabajo(
             val nombres = o.getJSONArray("archivos")
             val uris = o.getJSONArray("uris")
             return Trabajo(o.getString("url"), o.getString("calidad"), o.getString("titulo"),
-                texto("miniatura"), o.getBoolean("lista"), o.getString("id")).apply {
+                texto("miniatura"), o.getBoolean("lista"), o.optBoolean("rapida"), o.getString("id")).apply {
                 estado = o.getString("estado")
                 error = texto("error")
                 sesion = texto("sesion")
@@ -80,6 +86,7 @@ object Motor {
     const val CARPETA = "Download/Atomic Download"
     private const val MAX_LISTA = 50
     private const val MAX_HISTORIAL = 200
+    private const val MAX_RAPIDA = 10
     private val CALIDADES_LISTA = listOf(2160, 1440, 1080, 720, 480, 360)
     private const val PROGRESO = "download:@P|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|" +
         "%(progress.total_bytes_estimate)s|%(progress.fragment_index)s|%(progress.fragment_count)s|" +
@@ -95,6 +102,7 @@ object Motor {
     fun preparar(contexto: Context) {
         ctx = contexto.applicationContext
         cargar()
+        Red.vigilar(ctx, ::cambiaRed)
         val listo = java.util.concurrent.CountDownLatch(1)
         thread(name = "preparar") {
             cerrojo.write {
@@ -193,6 +201,10 @@ object Motor {
                 synchronized(trabajos) { JSONArray(trabajos.values.map { it.json() }) }
             ruta == "/api/trabajos" -> crear(datos).json()
             ruta.endsWith("/reintentar") -> reintentar(ruta.split('/')[3]).json()
+            ruta.endsWith("/ya") -> { synchronized(trabajos) { trabajos[ruta.split('/')[3]] }?.conDatos = true; despertar(); null }
+            ruta == "/api/novedad" -> Novedad.buscar()
+            ruta == "/api/ajustes" && metodo == "GET" -> Ajustes.json(ctx)
+            ruta == "/api/ajustes" -> { Ajustes.guardar(ctx, datos); cambiaRed(); null }
             ruta == "/api/sesiones" -> JSONArray(Sesiones.lista(ctx))
             ruta.startsWith("/api/sesiones/") -> { Sesiones.cerrar(ctx, ruta.substringAfterLast('/')); null }
             ruta.startsWith("/api/trabajos/") && metodo == "DELETE" -> { quitar(ruta.substringAfterLast('/')); null }
@@ -203,6 +215,32 @@ object Motor {
     fun activos(): List<Trabajo> = synchronized(trabajos) { trabajos.values.filter { it.activo } }
 
     fun archivo(id: String, n: Int): Uri? = synchronized(trabajos) { trabajos[id] }?.archivos?.getOrNull(n)?.second
+
+    fun archivos(id: String): List<Uri> = synchronized(trabajos) { trabajos[id] }?.archivos.orEmpty().map { it.second }
+
+    // ---------- solo con wifi ----------
+
+    private val semaforo = Object()
+    private fun despertar() = synchronized(semaforo) { semaforo.notifyAll() }
+    private fun faltaWifi(t: Trabajo) = !t.conDatos && Ajustes.soloWifi(ctx) && !Red.wifi
+
+    private fun cambiaRed() {
+        // se ha ido el wifi: parar lo que esté bajando; seguirá por donde iba cuando vuelva
+        for (t in activos()) if (t.estado == "bajando" && faltaWifi(t)) {
+            t.pausado = true
+            YoutubeDL.destroyProcessById(t.id)
+        }
+        despertar()
+    }
+
+    private fun esperarWifi(t: Trabajo) {
+        if (!faltaWifi(t)) return
+        t.estado = "esperando"
+        synchronized(semaforo) { while (faltaWifi(t) && !t.cancelado) semaforo.wait(5000) }
+        if (t.cancelado) return
+        t.estado = "preparando"
+        ServicioDescargas.arrancar(ctx)
+    }
 
     private fun leerUrl(datos: JSONObject): String {
         val texto = datos.optString("url").trim()
@@ -257,9 +295,18 @@ object Motor {
                 .put("cantidad", entradas.size)
                 .put("calidades", JSONArray(CALIDADES_LISTA))
         }
-        val alturas = info.optJSONArray("formats")?.objetos().orEmpty()
-            .filter { it.optString("vcodec") != "none" && it.optInt("height") > 0 }
-            .map { it.optInt("height") }.distinct().sortedDescending()
+        // La calidad es el lado corto, como la entiende yt-dlp: un vertical de 1080x1920 es 1080p
+        fun num(o: JSONObject, k: String) = if (o.isNull(k)) 0.0 else o.optDouble(k, 0.0)
+        val duracion = num(info, "duration")
+        val formatos = info.optJSONArray("formats")?.objetos().orEmpty().filter { !it.optBoolean("has_drm") }.map { f ->
+            val res = listOf(num(f, "width"), num(f, "height")).filter { it > 0 }.minOrNull()?.toInt()
+            val bytes = listOf(num(f, "filesize"), num(f, "filesize_approx"), num(f, "tbr") * duracion * 125).firstOrNull { it > 0 }
+            JSONObject().put("res", res ?: JSONObject.NULL)
+                .put("video", f.opt("vcodec")).put("audio", f.opt("acodec"))
+                .put("fps", num(f, "fps")).put("tbr", num(f, "tbr")).put("bytes", bytes ?: JSONObject.NULL)
+        }
+        val alturas = formatos.filter { it.optString("video") != "none" && !it.isNull("res") }
+            .map { it.getInt("res") }.distinct().sortedDescending()
         return JSONObject().put("url", url)
             .put("titulo", texto(info, "title") ?: url)
             .put("autor", texto(info, "uploader", "extractor_key"))
@@ -267,6 +314,7 @@ object Motor {
             .put("duracion", if (info.isNull("duration")) null else info.optDouble("duration"))
             .put("cantidad", 1)
             .put("calidades", JSONArray(alturas))
+            .put("formatos", JSONArray(formatos))
     }
 
     private fun JSONArray.objetos() = (0 until length()).mapNotNull { optJSONObject(it) }
@@ -276,14 +324,32 @@ object Motor {
         val calidad = datos.optString("calidad", "max")
         if (calidad != "max" && calidad != "audio" && !Regex("\\d{2,4}").matches(calidad))
             throw ErrorUsuario("Calidad no válida.")
-        val t = synchronized(trabajos) {
-            trabajos.values.firstOrNull { it.activo && it.url == url && it.calidad == calidad }?.let { return it }
-            Trabajo(url, calidad, datos.optString("titulo").ifEmpty { url }.take(300),
-                datos.optString("miniatura").takeIf { it.startsWith("http") }, datos.optBoolean("lista"))
-                .also { trabajos[it.id] = it }
+        return encolar(Trabajo(url, calidad, datos.optString("titulo").ifEmpty { url }.take(300),
+            datos.optString("miniatura").takeIf { it.startsWith("http") }, datos.optBoolean("lista")))
+    }
+
+    /** Desde «Compartir»: a la cola sin preguntar nada. */
+    fun rapida(texto: String, calidad: String) {
+        val url = leerUrl(JSONObject().put("url", texto))
+        encolar(Trabajo(url, calidad, url, null, lista = false, rapida = true))
+    }
+
+    private fun encolar(t: Trabajo): Trabajo {
+        synchronized(trabajos) {
+            trabajos.values.firstOrNull { it.activo && it.url == t.url && it.calidad == t.calidad }?.let { return it }
+            trabajos[t.id] = t
         }
         lanzar(t)
         return t
+    }
+
+    private fun identificar(t: Trabajo) {
+        val info = analizar(t.url)
+        val n = info.getInt("cantidad")
+        t.titulo = info.getString("titulo").take(300)
+        t.miniatura = info.optString("miniatura").takeIf { it.startsWith("http") }
+        if (n > MAX_RAPIDA) throw ErrorUsuario("Es una lista de $n vídeos. Pega el enlace en la app para bajarla entera.")
+        t.lista = n > 1
     }
 
     private fun lanzar(t: Trabajo) {
@@ -309,6 +375,8 @@ object Motor {
     private fun quitar(id: String) {
         val t = synchronized(trabajos) { trabajos.remove(id) } ?: return
         t.cancelado = true
+        despertar()
+        Avisos.quitar(ctx, id)
         YoutubeDL.destroyProcessById(id)
         guardar()
     }
@@ -318,40 +386,27 @@ object Motor {
         val dir = File(temporal(), UUID.randomUUID().toString())
         try {
             t.estado = "preparando"
-            cerrojo.read {
+            var sabido = !t.rapida
+            do {
+                t.pausado = false
+                esperarWifi(t)
                 if (t.cancelado) return
-                dir.mkdirs()
-                val p = peticion(t.url)
-                    .addOption("--paths", dir.absolutePath)
-                    .addOption("--output", "%(title).150B [%(id).40B]%(height& {}p|)s.%(ext)s")
-                    .addOption("--windows-filenames")
-                    .addOption("--no-mtime")
-                    .addOption("--newline")
-                    .addOption("--progress-template", PROGRESO)
-                    .addOption("--progress-template", "postprocess:@M")
-                    .addOption("--concurrent-fragments", 4)
-                if (t.calidad == "audio") {
-                    p.addOption("--format", "ba/b").addOption("--extract-audio")
-                        .addOption("--audio-format", "mp3").addOption("--audio-quality", 0)
-                } else {
-                    val res = if (t.calidad == "max") "res" else "res:${t.calidad}"
-                    p.addOption("--format", "bv*+ba/b")
-                        .addOption("--format-sort", "$res,fps,vcodec:h264,acodec:aac")
-                        .addOption("--merge-output-format", "mp4/mkv")
-                }
                 try {
-                    ejecutar(p, t.id) { _, _, linea -> progreso(t, linea) }
+                    if (!sabido) identificar(t)
+                    sabido = true
+                    bajar(t, dir)
                 } catch (e: Exception) {
-                    // en una lista puede fallar alguno: nos quedamos con los que sí han bajado
-                    if (t.cancelado || !t.lista || terminados(dir).isEmpty()) throw e
+                    if (t.cancelado || !(t.pausado || faltaWifi(t))) throw e
+                    t.pausado = true  // sin wifi: se queda a medias en su carpeta y sigue luego
                 }
-            }
+            } while (t.pausado && !t.cancelado)
             if (t.cancelado) return
             t.estado = "procesando"
             val hechos = terminados(dir)
             if (hechos.isEmpty()) throw ErrorUsuario("No se ha podido descargar nada de ese enlace.")
             t.archivos = hechos.map { it.name to publicar(it) }
             t.estado = "listo"
+            Avisos.terminado(ctx, t)
         } catch (e: Exception) {
             if (!t.cancelado) {
                 Log.w(TAG, "falla ${t.id}", e)
@@ -359,10 +414,42 @@ object Motor {
                 t.error = x.message
                 t.sesion = x.sesion
                 t.estado = "error"
+                Avisos.terminado(ctx, t)
             }
         } finally {
             dir.deleteRecursively()
             guardar()
+        }
+    }
+
+    private fun bajar(t: Trabajo, dir: File) {
+        cerrojo.read {
+            if (t.cancelado) return
+            dir.mkdirs()
+            val p = peticion(t.url)
+                .addOption("--paths", dir.absolutePath)
+                .addOption("--output", "%(title).150B [%(id).40B]%(height& {}p|)s.%(ext)s")
+                .addOption("--windows-filenames")
+                .addOption("--no-mtime")
+                .addOption("--newline")
+                .addOption("--progress-template", PROGRESO)
+                .addOption("--progress-template", "postprocess:@M")
+                .addOption("--concurrent-fragments", 4)
+            if (t.calidad == "audio") {
+                p.addOption("--format", "ba/b").addOption("--extract-audio")
+                    .addOption("--audio-format", "mp3").addOption("--audio-quality", 0)
+            } else {
+                val res = if (t.calidad == "max") "res" else "res:${t.calidad}"
+                p.addOption("--format", "bv*+ba/b")
+                    .addOption("--format-sort", "$res,fps,vcodec:h264,acodec:aac")
+                    .addOption("--merge-output-format", "mp4/mkv")
+            }
+            try {
+                ejecutar(p, t.id) { _, _, linea -> progreso(t, linea) }
+            } catch (e: Exception) {
+                // en una lista puede fallar alguno: nos quedamos con los que sí han bajado
+                if (t.cancelado || t.pausado || faltaWifi(t) || !t.lista || terminados(dir).isEmpty()) throw e
+            }
         }
     }
 

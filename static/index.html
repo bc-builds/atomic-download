@@ -37,6 +37,7 @@
         </select>
       </details>
     </form>
+    <div id="novedad" hidden><span class="banda"></span><button type="button" class="accion">Actualizar</button></div>
     <div id="aviso" role="alert" hidden><span class="banda"></span><button type="button" class="accion" id="entrar" hidden></button></div>
 
     <div id="ficha" hidden>
@@ -51,6 +52,19 @@
         <button class="lleno">Descargar ↓</button>
       </form>
     </div>
+    <details id="ajustes" hidden>
+      <summary>Ajustes</summary>
+      <label for="rapida">Al compartir un enlace</label>
+      <select id="rapida">
+        <option value="">Preguntar la calidad</option>
+        <option value="max">Bajar directo: máxima</option>
+        <option value="1080">Bajar directo: 1080p</option>
+        <option value="720">Bajar directo: 720p</option>
+        <option value="480">Bajar directo: 480p</option>
+        <option value="audio">Bajar directo: MP3</option>
+      </select>
+      <label class="marca"><input type="checkbox" id="soloWifi"><span>Bajar solo con wifi</span></label>
+    </details>
     <details id="cuentas" hidden>
       <summary>Mis cuentas</summary>
       <p><span class="banda">Para vídeos que piden iniciar sesión. Se queda solo en este móvil.</span></p>

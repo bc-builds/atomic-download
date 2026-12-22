@@ -17,11 +17,16 @@ android {
         applicationId = "app.atomicdownload"
         minSdk = 29
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3"
+        // GitHub Actions pone su número: 1.4.1, 1.4.2… Las compiladas a mano son 1.4
+        val compilacion = (findProperty("compilacion") as String?)?.toInt()
+        versionCode = if (compilacion != null) 1000 + compilacion else 5
+        versionName = "1.4" + (compilacion?.let { ".$it" } ?: "")
+        buildConfigField("String", "REPOSITORIO", "\"${findProperty("repositorio") ?: ""}\"")
     }
     // La interfaz es la misma que la del ordenador
     sourceSets["main"].assets.srcDir("../../static")
+
+    buildFeatures.buildConfig = true
 
     splits.abi {
         isEnable = true

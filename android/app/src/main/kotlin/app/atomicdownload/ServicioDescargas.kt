@@ -26,11 +26,12 @@ class ServicioDescargas : Service() {
             NotificationChannel(CANAL, "Descargas en marcha", NotificationManager.IMPORTANCE_LOW))
         despierto = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "atomicdownload:descarga")
-            .apply { setReferenceCounted(false); acquire(6 * 3600_000L) }
+            .apply { setReferenceCounted(false) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(1, aviso(Motor.activos()))
+        despierto?.acquire(6 * 3600_000L)
         reloj.removeCallbacksAndMessages(null)
         reloj.postDelayed(::latido, 1000)
         return START_NOT_STICKY
@@ -44,19 +45,23 @@ class ServicioDescargas : Service() {
             return
         }
         avisos.notify(1, aviso(activos))
+        // esperando al wifi no hay por qué gastar batería; al volver, Motor llama otra vez a arrancar()
+        if (activos.none { it.estado != "esperando" && it.estado != "en cola" }) despierto?.release()
         reloj.postDelayed(::latido, 1000)
     }
 
     private fun aviso(activos: List<Trabajo>): Notification {
         val t = activos.firstOrNull { it.estado != "en cola" } ?: activos.firstOrNull()
+        val espera = activos.isNotEmpty() && activos.all { it.estado == "esperando" || it.estado == "en cola" } &&
+            activos.any { it.estado == "esperando" }
         val pct = t?.takeIf { it.estado == "bajando" }?.porcentaje
         val abrir = PendingIntent.getActivity(this, 0,
             Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CANAL)
             .setSmallIcon(R.drawable.aviso)
-            .setContentTitle(if (activos.size > 1) "Bajando ${activos.size} vídeos" else "Bajando")
+            .setContentTitle(if (espera) "Esperando al wifi" else if (activos.size > 1) "Bajando ${activos.size} vídeos" else "Bajando")
             .setContentText(t?.titulo ?: "Preparando…")
-            .setProgress(100, pct?.toInt() ?: 0, pct == null)
+            .apply { if (!espera) setProgress(100, pct?.toInt() ?: 0, pct == null) }
             .setContentIntent(abrir)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

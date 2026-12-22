@@ -42,6 +42,17 @@ class MainActivity : Activity() {
             loadUrl("$ORIGEN/")
         }
         setContentView(web)
+        if (estado == null) pedirPermisoAvisos()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Avisos.appDelante = true
+    }
+
+    override fun onStop() {
+        Avisos.appDelante = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -97,7 +108,6 @@ class MainActivity : Activity() {
     private inner class Puente {
         @JavascriptInterface
         fun pedir(n: Int, ruta: String, metodo: String, cuerpo: String?) {
-            if (ruta.startsWith("/api/trabajos") && metodo == "POST") runOnUiThread(::pedirPermisoAvisos)
             hilos.execute {
                 val r = JSONObject()
                 try {
@@ -131,13 +141,27 @@ class MainActivity : Activity() {
             startActivityForResult(SesionActivity.intent(this@MainActivity, sitio), SESION)
         }
 
+        /** Abre en el navegador la descarga de la versión nueva. */
+        @JavascriptInterface
+        fun actualizar(url: String) = runOnUiThread {
+            if (url.startsWith(Novedad.WEB)) try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+            } catch (e: ActivityNotFoundException) {
+                Toast.makeText(this@MainActivity, "No tienes navegador", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        @JavascriptInterface
+        fun compartir(id: String) = runOnUiThread {
+            val uris = Motor.archivos(id)
+            if (uris.isNotEmpty()) startActivity(Avisos.compartir(this@MainActivity, uris))
+        }
+
         @JavascriptInterface
         fun abrir(id: String, n: Int) = runOnUiThread {
             val uri = Motor.archivo(id, n) ?: return@runOnUiThread
             try {
-                startActivity(Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, contentResolver.getType(uri))
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                startActivity(Avisos.ver(this@MainActivity, uri))
             } catch (e: ActivityNotFoundException) {
                 Toast.makeText(this@MainActivity, "No tienes ninguna app que abra esto", Toast.LENGTH_LONG).show()
             }
