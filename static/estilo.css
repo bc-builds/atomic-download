@@ -12,10 +12,10 @@ body { margin: 0; min-height: 100vh; color: var(--b); -webkit-font-smoothing: an
 ::selection { background: var(--b); color: var(--n); }
 :focus-visible { outline: 2px solid var(--b); outline-offset: 3px; }
 
-main { padding: 68px var(--margen) var(--c); }
+main { padding: 40px var(--margen) var(--c); }
 /* texto sobre banda, para que las cruces no lo ensucien */
 .banda { background: var(--n); padding: 3px 10px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.lema { margin: 0 0 20px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+.lema { display: flex; align-items: center; gap: 6px; margin: 0 0 14px -4px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
 h1 { margin: 0 0 22px; font-weight: 700; font-size: clamp(42px, 9.2vw, 124px); line-height: 1.18;
   letter-spacing: -.03em; text-transform: uppercase; }
 h1 .banda { background: var(--b); color: var(--n); padding: 0 .16em; }
@@ -86,7 +86,7 @@ a.accion:hover { background: var(--n); color: var(--b); }
 
 @media (max-width: 780px) {
   :root { --margen: 20px; --c: calc((100vw - 40px) / 3); }
-  main { padding-top: 56px; }
+  main { padding-top: 28px; }
   h1 { font-size: 13.2vw; }
   #ficha { grid-template-columns: 1fr; }
   #ficha .trama { aspect-ratio: 16/9; }

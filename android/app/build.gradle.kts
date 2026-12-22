@@ -17,8 +17,8 @@ android {
         applicationId = "app.atomicdownload"
         minSdk = 29
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
     // La interfaz es la misma que la del ordenador
     sourceSets["main"].assets.srcDir("../../static")

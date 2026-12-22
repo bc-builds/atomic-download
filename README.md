@@ -1,3 +1,5 @@
+<img src="logo/logo.svg" width="120" alt="Logo de Atomic Download">
+
 # Atomic Download
 
 App personal para bajar vídeos pegando el enlace. Funciona en tu ordenador, sin cuentas ni anuncios,

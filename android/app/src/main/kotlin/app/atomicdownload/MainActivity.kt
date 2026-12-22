@@ -82,6 +82,7 @@ class MainActivity : Activity() {
                 "html" -> "text/html"
                 "css" -> "text/css"
                 "js" -> "text/javascript"
+                "svg" -> "image/svg+xml"
                 "ttf" -> "font/ttf"
                 else -> "application/octet-stream"
             }
