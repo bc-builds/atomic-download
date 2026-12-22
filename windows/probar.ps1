@@ -24,10 +24,13 @@ $proc = Start-Process $Instalador -PassThru
 Esperar 'se abre el instalador' 60 { Asistente }
 Start-Sleep 2; Captura '1-inicio'
 Intro
-Start-Sleep 5; Captura '2-instalando'
-Esperar 'termina de instalar' 240 { Test-Path "$app\unins000.exe" }
-Start-Sleep 4; Captura '3-listo'
-foreach ($c in "$([Environment]::GetFolderPath('Desktop'))\Atomic Download.lnk", "$([Environment]::GetFolderPath('Programs'))\Atomic Download.lnk") {
+Start-Sleep 2; Captura '2-instalando-a'
+Start-Sleep 4; Captura '2-instalando-b'
+# los accesos directos se crean al final, con todo ya copiado
+$menu = "$([Environment]::GetFolderPath('Programs'))\Atomic Download.lnk"
+Esperar 'termina de instalar' 240 { Test-Path $menu }
+Start-Sleep 5; Captura '3-listo'
+foreach ($c in "$([Environment]::GetFolderPath('Desktop'))\Atomic Download.lnk", $menu) {
   if (-not (Test-Path $c)) { throw "Falta el acceso directo $c" }
 }
 Intro

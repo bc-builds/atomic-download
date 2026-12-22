@@ -6,7 +6,9 @@ on:
     paths: ["app.py", "requirements.txt", "static/**", "windows/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
-concurrency: windows-${{ github.ref }}
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: write
@@ -58,6 +60,15 @@ jobs:
         with:
           name: capturas
           path: capturas
+
+      - name: Capturas a una rama (solo en pruebas)
+        if: always() && github.ref == 'refs/heads/instalador'
+        run: |
+          cd capturas
+          git init -q -b capturas
+          git add .
+          git -c user.name=ci -c user.email=ci@localhost commit -q -m "Capturas de ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" capturas
 
       # Aparte de las de Android: la app del móvil mira la «latest», que tiene que seguir siendo suya
       - name: Publicar
