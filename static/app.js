@@ -314,3 +314,6 @@ addEventListener('resize', encajar);
 
 if (nativo) recibir(nativo.compartido());
 mirarPortapapeles();
+
+// En la versión instalada, cerrar la ventana cierra la app
+if (!nativo) addEventListener('pagehide', () => navigator.sendBeacon('/api/adios'));

@@ -9,3 +9,9 @@ android/firma.properties
 *.jks
 *.apk
 entrega/
+nuget/
+python.zip
+paquete/
+arte-bmp/
+salida/
+capturas/

@@ -1,0 +1,67 @@
+name: Instalador de Windows
+
+on:
+  push:
+    branches: [main, instalador]
+    paths: ["app.py", "requirements.txt", "static/**", "windows/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+concurrency: windows-${{ github.ref }}
+
+permissions:
+  contents: write
+
+env:
+  VERSION: 1.5.${{ github.run_number }}
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Montar el paquete
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          Invoke-WebRequest https://www.nuget.org/api/v2/package/python/3.13.17 -OutFile python.zip
+          Expand-Archive python.zip nuget
+          New-Item -ItemType Directory paquete | Out-Null
+          Move-Item nuget/tools paquete/python
+          $py = "$pwd/paquete/python/python.exe"
+          & $py -I -m ensurepip --upgrade
+          & $py -I -m pip install -q --disable-pip-version-check --no-warn-script-location -r requirements.txt
+          Remove-Item -Recurse -Force paquete/python/Lib/test, paquete/python/Lib/idlelib, paquete/python/include, paquete/python/libs -ErrorAction SilentlyContinue
+          Copy-Item app.py, windows/escritorio.py, windows/icono.ico paquete
+          Copy-Item -Recurse static paquete
+          $ff = & $py -I -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+          New-Item -ItemType Directory arte-bmp | Out-Null
+          Get-ChildItem windows/arte/*.png | ForEach-Object { & $ff -v error -i $_.FullName -pix_fmt bgr24 "arte-bmp/$($_.BaseName).bmp" }
+
+      - name: Compilar el instalador
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Q "/DVersion=$env:VERSION" windows\instalador.iss
+          Get-ChildItem salida
+
+      - name: Probarlo de verdad
+        run: ./windows/probar.ps1 (Get-ChildItem salida/*.exe).FullName
+
+      - name: Guardar las capturas
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: capturas
+          path: capturas
+
+      # Aparte de las de Android: la app del móvil mira la «latest», que tiene que seguir siendo suya
+      - name: Publicar
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "pc-v$env:VERSION" (Get-ChildItem salida/*.exe).FullName --target $env:GITHUB_SHA --title "Atomic Download para Windows $env:VERSION" --notes "Descarga el .exe y ábrelo." --latest=false

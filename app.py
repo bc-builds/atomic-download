@@ -90,7 +90,8 @@ def opciones_base(navegador=None):
         "ffmpeg_location": shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe(),
     }
     # YouTube necesita un motor de JavaScript; usamos el Deno instalado en el entorno.
-    deno = shutil.which("deno", path=str(Path(sys.executable).parent)) or shutil.which("deno")
+    python = Path(sys.executable).parent
+    deno = shutil.which("deno", path=os.pathsep.join([str(python), str(python / "Scripts")])) or shutil.which("deno")
     if deno:
         opts["js_runtimes"] = {"deno": {"path": deno}}
     if navegador:
@@ -341,7 +342,7 @@ def inicio():
 
 @app.get("/api/config")
 def config():
-    return jsonify(carpeta=str(CARPETA), local=es_local())
+    return jsonify(app="atomic-download", carpeta=str(CARPETA), local=es_local())
 
 
 @app.post("/api/info")
@@ -447,6 +448,30 @@ def ip_wifi():
             return "IP-DE-ESTE-ORDENADOR"
 
 
+def crear_servidor(host, puerto):
+    from waitress import create_server
+    return create_server(app, host=host, port=puerto, threads=12)
+
+
+def empezar():
+    for resto in CARPETA.glob(".tmp-*"):
+        shutil.rmtree(resto, ignore_errors=True)
+    cargar()
+
+
+def hay_activos():
+    with cerrojo:
+        return any(t["estado"] in ACTIVOS for t in trabajos.values())
+
+
+def terminar():
+    guardar()  # lo que esté a medias saldrá como cortado, listo para reintentar
+    cerrando.set()
+    for t in list(trabajos.values()):
+        t["cancelar"] = True
+    pool.shutdown(cancel_futures=True)
+
+
 def main():
     p = argparse.ArgumentParser(description="Descargador de vídeos personal")
     p.add_argument("--wifi", action="store_true", help="permite entrar desde el móvil (misma red)")
@@ -454,12 +479,9 @@ def main():
     p.add_argument("--sin-navegador", action="store_true", help="no abrir el navegador al arrancar")
     a = p.parse_args()
 
-    from waitress import create_server
     # Primero coger el puerto: si la app ya está abierta, falla aquí sin tocarle nada a la otra
-    servidor = create_server(app, host="0.0.0.0" if a.wifi else "127.0.0.1", port=a.puerto, threads=12)
-    for resto in CARPETA.glob(".tmp-*"):
-        shutil.rmtree(resto, ignore_errors=True)
-    cargar()
+    servidor = crear_servidor("0.0.0.0" if a.wifi else "127.0.0.1", a.puerto)
+    empezar()
     url = f"http://localhost:{a.puerto}"
     print(f"\n  Atomic Download en {url}")
     if a.wifi:
@@ -470,11 +492,7 @@ def main():
     try:
         servidor.run()
     finally:
-        guardar()  # lo que esté a medias saldrá como cortado, listo para reintentar
-        cerrando.set()
-        for t in list(trabajos.values()):
-            t["cancelar"] = True
-        pool.shutdown(cancel_futures=True)
+        terminar()
 
 
 if __name__ == "__main__":

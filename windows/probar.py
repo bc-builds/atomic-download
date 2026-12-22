@@ -1,0 +1,64 @@
+"""Prueba de principio a fin contra la app abierta: monta una web con un vídeo y lo baja. Uso: probar.py PUERTO CARPETA"""
+import functools
+import http.server
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+import imageio_ffmpeg
+
+puerto, carpeta = sys.argv[1], pathlib.Path(sys.argv[2])
+ff = imageio_ffmpeg.get_ffmpeg_exe()
+web = pathlib.Path(tempfile.mkdtemp())
+subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x360:r=25", "-f", "lavfi", "-i", "sine=440", "-t", "6",
+                "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-f", "hls",
+                "-hls_time", "2", "-hls_playlist_type", "vod", "-master_pl_name", "master.m3u8",
+                "-var_stream_map", "v:0,agroup:a a:0,agroup:a", "s%v.m3u8"], cwd=web, check=True)
+subprocess.run([ff, "-v", "error", "-i", "s0.m3u8", "-frames:v", "1", "t.jpg"], cwd=web, check=True)
+
+
+class Web(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Web, directory=str(web)))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{srv.server_port}"
+(web / "v.html").write_text(f"""<html><head><title>x</title><script type="application/ld+json">{json.dumps({
+    "@context": "https://schema.org", "@type": "VideoObject", "name": "Canción: ¿prueba?", "description": "d",
+    "author": {"@type": "Person", "name": "Los Átomos"}, "thumbnailUrl": base + "/t.jpg", "uploadDate": "2026-01-01",
+    "duration": "PT6S", "contentUrl": base + "/master.m3u8"})}</script></head></html>""", encoding="utf-8")
+
+abrir = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+
+
+def api(ruta, datos=None):
+    r = urllib.request.Request(f"http://127.0.0.1:{puerto}/api/{ruta}", data=json.dumps(datos).encode() if datos else None,
+                               headers={"Content-Type": "application/json"})
+    with abrir(r, timeout=30) as x:
+        return json.load(x)
+
+
+info = api("info", {"url": base + "/v.html"})
+assert info["calidades"] == [360], info
+ids = {api("trabajos", {"url": base + "/v.html", "calidad": c})["id"] for c in ("max", "audio")}
+fin = time.time() + 90
+while time.time() < fin:
+    mios = [t for t in api("trabajos") if t["id"] in ids]
+    if all(t["estado"] in ("listo", "error") for t in mios):
+        break
+    time.sleep(0.5)
+print(json.dumps(mios, ensure_ascii=True, indent=1))
+assert all(t["estado"] == "listo" for t in mios)
+mp3 = next(carpeta.glob("*.mp3"))
+mp4 = next(carpeta.glob("*.mp4"))
+dentro = subprocess.run([ff, "-i", str(mp3)], capture_output=True).stderr.decode("utf-8", "replace")
+assert "attached pic" in dentro and "Los Átomos" in dentro, dentro
+assert mp4.stat().st_size > 10000 and not list(carpeta.glob(".tmp-*"))
+print("TODO BIEN")

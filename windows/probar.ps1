@@ -1,0 +1,65 @@
+# Instala con la interfaz de verdad, usa la app, la cierra y la desinstala. Deja capturas en capturas\
+param([string]$Instalador)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type 'using System;using System.Runtime.InteropServices;public class V{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);}'
+New-Item -ItemType Directory -Force capturas | Out-Null
+function Captura($n) {
+  $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $b = New-Object Drawing.Bitmap $r.Width, $r.Height
+  [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+  $b.Save("$pwd\capturas\$n.png")
+}
+function Esperar($que, $s, [scriptblock]$c) {
+  for ($i = 0; $i -lt $s * 2; $i++) { if (& $c) { Write-Host "ok: $que ($($i / 2) s)"; return }; Start-Sleep -Milliseconds 500 }
+  Captura "fallo"; throw "No ha pasado: $que"
+}
+function Responde { try { (Invoke-RestMethod http://127.0.0.1:8765/api/config -TimeoutSec 2).app -eq 'atomic-download' } catch { $false } }
+function Asistente { Get-Process | Where-Object { $_.MainWindowTitle -like '*Atomic Download*' -and $_.ProcessName -like 'Atomic-Download-Instalador*' } | Select-Object -First 1 }
+function Intro { [V]::SetForegroundWindow((Asistente).MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 400; [Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+
+$app = "$env:LOCALAPPDATA\Programs\Atomic Download"
+$datos = "$env:LOCALAPPDATA\Atomic Download"
+$proc = Start-Process $Instalador -PassThru
+Esperar 'se abre el instalador' 60 { Asistente }
+Start-Sleep 2; Captura '1-inicio'
+Intro
+Start-Sleep 5; Captura '2-instalando'
+Esperar 'termina de instalar' 240 { Test-Path "$app\unins000.exe" }
+Start-Sleep 4; Captura '3-listo'
+foreach ($c in "$([Environment]::GetFolderPath('Desktop'))\Atomic Download.lnk", "$([Environment]::GetFolderPath('Programs'))\Atomic Download.lnk") {
+  if (-not (Test-Path $c)) { throw "Falta el acceso directo $c" }
+}
+Intro
+try {
+  Esperar 'la app responde' 60 { Responde }
+  Start-Sleep 8; Captura '4-app'
+  Esperar 'abre su ventana' 20 { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*--app=http://localhost:8765*' } }
+  $carpeta = (Invoke-RestMethod http://127.0.0.1:8765/api/config).carpeta
+  $env:PYTHONUTF8 = 1
+  & "$app\python\python.exe" windows\probar.py 8765 $carpeta
+  if ($LASTEXITCODE) { throw 'Ha fallado la descarga de prueba' }
+  Start-Sleep 7; Captura '5-descargas'
+
+  Start-Process "$app\python\pythonw.exe" "-I `"$app\escritorio.py`"" -Wait
+  $n = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.ExecutablePath -like "$app\*" }).Count
+  if ($n -ne 1) { throw "Al abrirla dos veces hay $n copias" }
+  Write-Host 'ok: abrirla dos veces no la duplica'
+
+  Get-Process msedge | Where-Object MainWindowHandle -ne 0 | ForEach-Object { $_.CloseMainWindow() | Out-Null; Start-Sleep 1; $_.Refresh(); if (-not $_.HasExited) { $_.CloseMainWindow() | Out-Null } }
+  Esperar 'al cerrar la ventana se cierra la app' 60 { -not (Responde) }
+
+  Start-Process "$app\python\pythonw.exe" "-I `"$app\escritorio.py`""
+  Esperar 'se vuelve a abrir' 60 { Responde }
+  if (@(Invoke-RestMethod http://127.0.0.1:8765/api/trabajos).Count -ne 2) { throw 'No recuerda el historial' }
+  Start-Process $Instalador '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+  if (-not (Test-Path "$app\python\pythonw.exe")) { throw 'Ha fallado instalar encima' }
+  Write-Host 'ok: se instala encima con la app abierta'
+} finally {
+  if (Test-Path "$datos\registro.txt") { Write-Host '--- registro'; Get-Content "$datos\registro.txt" -Encoding utf8 }
+}
+Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+Esperar 'se desinstala' 60 { -not (Test-Path "$app\python") }
+if (Test-Path $datos) { throw 'Quedan restos en AppData' }
+if (-not (Get-ChildItem $carpeta -Filter *.mp4)) { throw 'Ha borrado los videos' }
+Write-Host 'TODO BIEN'
