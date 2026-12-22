@@ -1,4 +1,4 @@
-package app.videobajador
+package app.atomicdownload
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -25,7 +25,7 @@ class ServicioDescargas : Service() {
         avisos.createNotificationChannel(
             NotificationChannel(CANAL, "Descargas en marcha", NotificationManager.IMPORTANCE_LOW))
         despierto = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "videobajador:descarga")
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "atomicdownload:descarga")
             .apply { setReferenceCounted(false); acquire(6 * 3600_000L) }
     }
 
@@ -75,7 +75,7 @@ class ServicioDescargas : Service() {
             try {
                 ctx.startForegroundService(Intent(ctx, ServicioDescargas::class.java))
             } catch (e: IllegalStateException) {
-                Log.w("Videobajador", "sin servicio en primer plano", e)  // baja igual con la app abierta
+                Log.w("Atomic Download", "sin servicio en primer plano", e)  // baja igual con la app abierta
             }
         }
     }

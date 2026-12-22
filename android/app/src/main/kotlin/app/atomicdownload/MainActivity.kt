@@ -1,9 +1,10 @@
-package app.videobajador
+package app.atomicdownload
 
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -24,6 +25,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private val hilos = Executors.newCachedThreadPool()
     @Volatile private var compartido: String? = null
+    @Volatile private var ultimaCopia = -1L
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(estado: Bundle?) {
@@ -46,6 +48,12 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         val texto = textoCompartido(intent) ?: return
         web.evaluateJavascript("recibir(${JSONObject.quote(texto)})", null)
+    }
+
+    // Android solo deja leer el portapapeles con la app delante
+    override fun onWindowFocusChanged(delante: Boolean) {
+        super.onWindowFocusChanged(delante)
+        if (delante) web.evaluateJavascript("window.mirarPortapapeles && mirarPortapapeles()", null)
     }
 
     private fun textoCompartido(i: Intent?) =
@@ -94,7 +102,7 @@ class MainActivity : Activity() {
                 try {
                     r.put("datos", Motor.atender(ruta, metodo, cuerpo) ?: JSONObject.NULL)
                 } catch (e: Exception) {
-                    if (e !is ErrorUsuario) Log.e("Videobajador", ruta, e)
+                    if (e !is ErrorUsuario) Log.e("Atomic Download", ruta, e)
                     r.put("error", (e as? ErrorUsuario)?.message ?: "Algo ha fallado.")
                 }
                 runOnUiThread { if (!isDestroyed) web.evaluateJavascript("responder($n, $r)", null) }
@@ -103,6 +111,17 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun compartido(): String? = compartido.also { compartido = null }
+
+        /** Lo copiado, si es nuevo desde la última vez (así Android no avisa a cada rato). */
+        @JavascriptInterface
+        fun portapapeles(): String? {
+            val cb = getSystemService(ClipboardManager::class.java)
+            val momento = cb.primaryClipDescription?.timestamp ?: return null
+            if (momento == ultimaCopia) return null
+            val texto = cb.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text ?: return null
+            ultimaCopia = momento
+            return texto.toString()
+        }
 
         @JavascriptInterface
         fun abrir(id: String, n: Int) = runOnUiThread {
@@ -124,6 +143,6 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        private const val ORIGEN = "https://videobajador.invalid"
+        private const val ORIGEN = "https://atomicdownload.invalid"
     }
 }

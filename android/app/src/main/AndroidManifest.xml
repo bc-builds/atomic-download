@@ -10,7 +10,7 @@
         android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/icono"
-        android:label="Videobajador"
+        android:label="Atomic Download"
         android:theme="@style/Tema">
         <activity
             android:name=".MainActivity"
@@ -22,7 +22,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Compartir > Videobajador desde cualquier app -->
+            <!-- Compartir > Atomic Download desde cualquier app -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

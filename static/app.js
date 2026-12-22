@@ -50,9 +50,27 @@ $('url').addEventListener('paste', () => setTimeout(() => {
   if (/https?:\/\/\S+/.test($('url').value) && !$('analizar').disabled) $('buscar').requestSubmit();
 }));
 
+// Al entrar (o volver) se pega solo el enlace que tengas copiado. Cada enlace, una vez.
+let ultimoPegado = null, ultimaVez = 0;
+async function mirarPortapapeles() {
+  let texto = null;
+  try {
+    if (nativo) texto = nativo.portapapeles();
+    else if (document.hasFocus()) texto = await navigator.clipboard.readText();
+  } catch { return; }   // sin permiso, o el navegador no deja: se pega a mano
+  const enlace = texto?.match(/https?:\/\/\S+/)?.[0];
+  if (!enlace || enlace === ultimoPegado) return;
+  ultimoPegado = enlace;
+  if (Date.now() - ultimaVez < 3000) return;   // acaba de llegar otro con «Compartir»
+  $('url').value = enlace;
+  avisar();
+}
+if (!nativo) addEventListener('focus', mirarPortapapeles);
+
 // enlace que llega con «Compartir» desde otra app de Android
 function recibir(texto) {
   if (!texto) return;
+  ultimaVez = Date.now();
   $('url').value = texto.match(/https?:\/\/\S+/)?.[0] ?? texto;
   scrollTo(0, 0);
   if (!$('analizar').disabled) $('buscar').requestSubmit();
@@ -178,3 +196,4 @@ new ResizeObserver(encajar).observe(document.querySelector('.caja'));
 addEventListener('resize', encajar);
 
 if (nativo) recibir(nativo.compartido());
+mirarPortapapeles();

@@ -1,4 +1,4 @@
-"""Videobajador: descargador de vídeos personal (interfaz web local sobre yt-dlp)."""
+"""Atomic Download: descargador de vídeos personal (interfaz web local sobre yt-dlp)."""
 import argparse
 import ipaddress
 import os
@@ -18,7 +18,7 @@ import yt_dlp
 from flask import Flask, abort, jsonify, request, send_file
 from yt_dlp.utils import DownloadCancelled
 
-CARPETA = Path(os.environ.get("VIDEOBAJADOR_CARPETA", Path.home() / "Downloads" / "Videobajador"))
+CARPETA = Path(os.environ.get("ATOMIC_DOWNLOAD_CARPETA", Path.home() / "Downloads" / "Atomic Download"))
 NAVEGADORES = {"chrome", "firefox", "edge", "brave", "safari", "opera", "vivaldi", "chromium"}
 CALIDADES_LISTA = [2160, 1440, 1080, 720, 480, 360]
 MAX_LISTA = 50
@@ -309,7 +309,7 @@ def main():
 
     from waitress import serve
     url = f"http://localhost:{a.puerto}"
-    print(f"\n  Videobajador en {url}")
+    print(f"\n  Atomic Download en {url}")
     if a.wifi:
         print(f"  Desde el móvil: http://{ip_wifi()}:{a.puerto}  (cualquiera en tu wifi puede entrar)")
     print(f"  Los vídeos van a {CARPETA}\n  Ctrl+C para cerrar\n", flush=True)

@@ -10,15 +10,15 @@ val firma = rootProject.file("firma.properties").takeIf { it.exists() }
     ?.let { f -> Properties().apply { f.inputStream().use(::load) } }
 
 android {
-    namespace = "app.videobajador"
+    namespace = "app.atomicdownload"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.videobajador"
+        applicationId = "app.atomicdownload"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
     // La interfaz es la misma que la del ordenador
     sourceSets["main"].assets.srcDir("../../static")

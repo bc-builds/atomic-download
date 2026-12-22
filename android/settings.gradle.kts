@@ -4,5 +4,5 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
-rootProject.name = "Videobajador"
+rootProject.name = "Atomic Download"
 include(":app")

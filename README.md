@@ -1,9 +1,12 @@
-# Videobajador
+# Atomic Download
 
 App personal para bajar vídeos pegando el enlace. Funciona en tu ordenador, sin cuentas ni anuncios,
 con [yt-dlp](https://github.com/yt-dlp/yt-dlp) por debajo (YouTube, TikTok, Instagram, X, Twitch, Vimeo y muchas más).
 
 Hay dos versiones con la misma interfaz: la de **ordenador** (Python) y la de **Android** (APK en `android/`).
+
+Al entrar se pega solo el enlace que tengas copiado (en el ordenador, el navegador pide permiso la primera vez;
+Firefox y Safari no lo permiten y hay que pegarlo a mano).
 
 ## Ordenador
 
@@ -12,8 +15,8 @@ Necesitas Python 3.10 o más nuevo. La primera vez tarda un poco porque instala 
 - **Windows:** doble clic en `iniciar.bat`
 - **Mac / Linux:** `./iniciar.sh`
 
-Se abre en http://localhost:8765 y los vídeos van a `Descargas/Videobajador`
-(se cambia con la variable de entorno `VIDEOBAJADOR_CARPETA`).
+Se abre en http://localhost:8765 y los vídeos van a `Descargas/Atomic Download`
+(se cambia con la variable de entorno `ATOMIC_DOWNLOAD_CARPETA`).
 
 **Desde el móvil:** arranca con `--wifi` y abre en el móvil la dirección que sale en la terminal.
 Úsalo solo en una wifi de confianza: cualquiera en la misma red puede entrar.
@@ -22,8 +25,8 @@ Se abre en http://localhost:8765 y los vídeos van a `Descargas/Videobajador`
 
 App nativa: baja los vídeos en el propio móvil, sin ordenador. Android 10 o más nuevo.
 
-- En cualquier app: **Compartir → Videobajador** y elige calidad.
-- Se guardan en `Descargas/Videobajador`. Las descargas siguen aunque cambies de app.
+- En cualquier app: **Compartir → Atomic Download** y elige calidad.
+- Se guardan en `Descargas/Atomic Download`. Las descargas siguen aunque cambies de app.
 - yt-dlp se actualiza solo una vez al día, al abrir la app.
 - Aquí no se puede usar la sesión del navegador: lo que pida iniciar sesión, desde el ordenador.
 

@@ -1,4 +1,4 @@
-package app.videobajador
+package app.atomicdownload
 
 import android.content.ContentValues
 import android.content.Context
@@ -50,8 +50,8 @@ class Trabajo(
 
 /** Lo mismo que app.py, pero con el yt-dlp que va dentro del APK. */
 object Motor {
-    private const val TAG = "Videobajador"
-    const val CARPETA = "Download/Videobajador"
+    private const val TAG = "Atomic Download"
+    const val CARPETA = "Download/Atomic Download"
     private const val MAX_LISTA = 50
     private val CALIDADES_LISTA = listOf(2160, 1440, 1080, 720, 480, 360)
     private const val PROGRESO = "download:@P|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|" +
@@ -115,7 +115,7 @@ object Motor {
     fun atender(ruta: String, metodo: String, cuerpo: String?): Any? {
         val datos = if (cuerpo.isNullOrEmpty()) JSONObject() else JSONObject(cuerpo)
         return when {
-            ruta == "/api/config" -> JSONObject().put("carpeta", "Descargas/Videobajador").put("android", true)
+            ruta == "/api/config" -> JSONObject().put("carpeta", "Descargas/Atomic Download").put("android", true)
             ruta == "/api/info" -> analizar(leerUrl(datos))
             ruta == "/api/trabajos" && metodo == "GET" ->
                 synchronized(trabajos) { JSONArray(trabajos.values.map { it.json() }) }
@@ -284,7 +284,7 @@ object Motor {
         t.estado = "bajando"
     }
 
-    /** Copia el archivo a Descargas/Videobajador, donde lo ven la galería y el resto de apps. */
+    /** Copia el archivo a Descargas/Atomic Download, donde lo ven la galería y el resto de apps. */
     private fun publicar(f: File): Uri {
         val cr = ctx.contentResolver
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase())
@@ -292,7 +292,7 @@ object Motor {
         val valores = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Videobajador")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Atomic Download")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, valores)
