@@ -10,6 +10,9 @@ Hay dos versiones con la misma interfaz: la de **ordenador** (Python) y la de **
 Al entrar se pega solo el enlace que tengas copiado (en el ordenador, el navegador pide permiso la primera vez;
 Firefox y Safari no lo permiten y hay que pegarlo a mano).
 
+Se pueden pegar varios enlaces a la vez (hasta 50) y bajan todos con la misma calidad. Los MP3 llevan título,
+artista y carátula.
+
 ## Ordenador
 
 Necesitas Python 3.10 o más nuevo. La primera vez tarda un poco porque instala lo que falta (ffmpeg incluido).

@@ -71,6 +71,12 @@ function duracion(s) {
 $('buscar').addEventListener('submit', async ev => {
   ev.preventDefault();
   avisar(); $('ficha').hidden = true;
+  const varios = enlaces($('url').value);
+  if (varios.length > 1) {   // en tanda no se analiza uno a uno: se elige calidad y a bajar
+    video = { varios, titulo: `${varios.length} enlaces`, autor: 'Todos con la misma calidad, o la más cercana que haya',
+      cantidad: 1, calidades: [1080, 720, 480], navegador: $('navegador').value };
+    return mostrar();
+  }
   const b = $('analizar');
   b.disabled = true; b.textContent = 'Buscando…';
   const navegador = $('navegador').value;
@@ -80,10 +86,19 @@ $('buscar').addEventListener('submit', async ev => {
   } catch (e) { avisar(e.message, e.sesion, () => $('buscar').requestSubmit()); }
   b.disabled = false; b.textContent = 'Buscar';
 });
-// pegar un enlace = buscar directamente
-$('url').addEventListener('paste', () => setTimeout(() => {
-  if (/https?:\/\/\S+/.test($('url').value) && !$('analizar').disabled) $('buscar').requestSubmit();
-}));
+// pegar = buscar directamente. A mano, porque un campo de una línea juntaría los enlaces sin espacio
+$('url').addEventListener('paste', ev => {
+  const lista = enlaces(ev.clipboardData.getData('text'));
+  if (!lista.length) return;
+  ev.preventDefault();
+  $('url').value = lista.join(' ');
+  if (!$('analizar').disabled) $('buscar').requestSubmit();
+});
+
+// los enlaces de un texto, sin repetir (y sin la publicidad que TikTok Lite añade al copiar)
+function enlaces(texto) {
+  return [...new Set((texto ?? '').match(/https?:\/\/\S+/g))].filter(u => !/tiktok\.com\/tiktoklite/.test(u));
+}
 
 // Al entrar (o volver) se pega solo el enlace que tengas copiado. Cada enlace, una vez.
 let ultimoPegado = null, ultimaVez = 0;
@@ -93,7 +108,7 @@ async function mirarPortapapeles() {
     if (nativo) texto = nativo.portapapeles();
     else if (document.hasFocus()) texto = await navigator.clipboard.readText();
   } catch { return; }   // sin permiso, o el navegador no deja: se pega a mano
-  const enlace = texto?.match(/https?:\/\/\S+/)?.[0];
+  const enlace = enlaces(texto).join(' ');
   if (!enlace || enlace === ultimoPegado) return;
   ultimoPegado = enlace;
   if (Date.now() - ultimaVez < 3000) return;   // acaba de llegar otro con «Compartir»
@@ -150,6 +165,7 @@ function mostrar() {
     l.append(r, s);
     return l;
   }));
+  $('descargar').textContent = video.varios ? `Descargar los ${video.varios.length} ↓` : 'Descargar ↓';
   $('ficha').hidden = false;
 }
 
@@ -159,6 +175,10 @@ $('bajar').addEventListener('submit', async ev => {
   // se limpia ya, para poder buscar otro sin esperar
   $('ficha').hidden = true; $('url').value = ''; avisar();
   try {
+    if (video.varios) {
+      await api('/api/varios', 'POST', { urls: video.varios, calidad, navegador: video.navegador });
+      return await refrescar();
+    }
     const t = await api('/api/trabajos', 'POST', { url: video.url, titulo: video.titulo, miniatura: video.miniatura,
       navegador: video.navegador, lista: video.cantidad > 1, calidad });
     await refrescar();

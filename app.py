@@ -17,7 +17,8 @@ from urllib.parse import urlsplit
 import imageio_ffmpeg
 import yt_dlp
 from flask import Flask, abort, jsonify, request, send_file
-from yt_dlp.utils import DownloadCancelled
+from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegThumbnailsConvertorPP
+from yt_dlp.utils import DownloadCancelled, PostProcessingError
 
 CARPETA = Path(os.environ.get("ATOMIC_DOWNLOAD_CARPETA", Path.home() / "Downloads" / "Atomic Download"))
 HISTORIAL = Path(os.environ.get("ATOMIC_DOWNLOAD_HISTORIAL", Path.home() / ".atomic-download" / "historial.json"))
@@ -26,6 +27,8 @@ ACTIVOS = ("en cola", "preparando", "bajando", "procesando")
 NAVEGADORES = {"chrome", "firefox", "edge", "brave", "safari", "opera", "vivaldi", "chromium"}
 CALIDADES_LISTA = [2160, 1440, 1080, 720, 480, 360]
 MAX_LISTA = 50
+MAX_RAPIDA = 10
+MAX_ENLACES = 50
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 pool = ThreadPoolExecutor(max_workers=3)
@@ -151,6 +154,31 @@ def analizar(url, navegador):
     }
 
 
+class Caratula(EmbedThumbnailPP):
+    """Pone la carátula al MP3. Si la imagen da guerra, mejor la canción sin carátula que nada."""
+
+    @classmethod
+    def pp_key(cls):
+        return "EmbedThumbnail"
+
+    def run(self, info):
+        try:
+            sobras, info = FFmpegThumbnailsConvertorPP(self._downloader, "jpg").run(info)
+            mas, info = super().run(info)
+            return [*sobras, *mas], info
+        except PostProcessingError as e:
+            self.report_warning(f"sin carátula: {e}")
+            return [m["filepath"] for m in info.get("thumbnails") or [] if m.get("filepath")], info
+
+
+def identificar(trabajo):
+    """Los enlaces que entran en tanda llegan sin título: se mira justo antes de bajar."""
+    info = analizar(trabajo["url"], trabajo["navegador"])
+    trabajo.update(titulo=info["titulo"][:300], miniatura=info["miniatura"], cantidad=info["cantidad"])
+    if info["cantidad"] > MAX_RAPIDA:
+        raise ErrorUsuario(f"Es una lista de {info['cantidad']} vídeos. Pega solo ese enlace para bajarla entera.")
+
+
 def descargar(trabajo):
     def progreso(d):
         if trabajo["cancelar"]:
@@ -181,6 +209,16 @@ def descargar(trabajo):
 
     if trabajo["cancelar"]:
         return
+    if trabajo.get("rapida"):
+        trabajo["estado"] = "preparando"
+        try:
+            identificar(trabajo)
+        except Exception as e:
+            trabajo.update(estado="error", error=mensaje_error(e))
+            guardar()
+            return
+        if trabajo["cancelar"]:
+            return
     # Lo que está a medias va a su propia carpeta: al cancelar o fallar se borra entera.
     temporal = CARPETA / f".tmp-{uuid.uuid4().hex}"
 
@@ -198,7 +236,9 @@ def descargar(trabajo):
     if calidad == "audio":
         opts["format"] = "ba/b"
         opts["postprocessors"] = [
-            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"}]
+            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"},
+            {"key": "FFmpegMetadata", "add_infojson": False}]  # título, artista, álbum…
+        opts["writethumbnail"] = True
     else:
         # A igual resolución, H.264/AAC: se reproduce en cualquier aparato.
         res = "res" if calidad == "max" else f"res:{calidad}"
@@ -210,6 +250,8 @@ def descargar(trabajo):
         trabajo["estado"] = "preparando"
         CARPETA.mkdir(parents=True, exist_ok=True)
         with yt_dlp.YoutubeDL(opts) as ydl:
+            if calidad == "audio":
+                ydl.add_post_processor(Caratula(ydl))
             info = ydl.extract_info(trabajo["url"], download=True) or {}
         entradas = info["entries"] if "entries" in info else [info]
         archivos = [r["filepath"] for e in entradas if e
@@ -249,6 +291,10 @@ def leer_peticion():
     datos = request.get_json()  # exige application/json: corta peticiones de otras webs
     if not isinstance(datos, dict):
         raise ErrorUsuario("Petición incorrecta.")
+    return datos, leer_url(datos), leer_navegador(datos)
+
+
+def leer_url(datos):
     url = str(datos.get("url") or "").strip()
     # En el móvil «compartir» suele pegar texto + enlace: nos quedamos con el enlace.
     m = re.search(r"https?://\S+", url)
@@ -258,10 +304,21 @@ def leer_peticion():
         url = "https://" + url
     else:
         raise ErrorUsuario("Eso no parece un enlace.")
+    return url
+
+
+def leer_navegador(datos):
     navegador = datos.get("navegador") or None
     if navegador and (navegador not in NAVEGADORES or not es_local()):
         raise ErrorUsuario("La sesión del navegador solo se puede usar desde el propio ordenador.")
-    return datos, url, navegador
+    return navegador
+
+
+def leer_calidad(datos):
+    calidad = str(datos.get("calidad") or "max")
+    if calidad not in ("max", "audio") and not re.fullmatch(r"\d{2,4}", calidad):
+        raise ErrorUsuario("Calidad no válida.")
+    return calidad
 
 
 @app.errorhandler(ErrorUsuario)
@@ -305,27 +362,42 @@ def listar():
 @app.post("/api/trabajos")
 def crear():
     datos, url, navegador = leer_peticion()
-    calidad = str(datos.get("calidad") or "max")
-    if calidad not in ("max", "audio") and not re.fullmatch(r"\d{2,4}", calidad):
-        raise ErrorUsuario("Calidad no válida.")
     mini = str(datos.get("miniatura") or "")[:2000]
+    t = encolar(url, leer_calidad(datos), navegador, titulo=str(datos.get("titulo") or url)[:300],
+                miniatura=mini if re.match(r"https?://", mini) else None,
+                cantidad=2 if datos.get("lista") else 1)
+    return jsonify(publico(t)), 201
+
+
+@app.post("/api/varios")
+def crear_varios():
+    datos = request.get_json()
+    urls = datos.get("urls") if isinstance(datos, dict) else None
+    if not isinstance(urls, list) or not urls:
+        raise ErrorUsuario("Petición incorrecta.")
+    if len(urls) > MAX_ENLACES:
+        raise ErrorUsuario(f"Son demasiados: como mucho {MAX_ENLACES} enlaces de una vez.")
+    urls = [leer_url({"url": u}) for u in urls]
+    calidad, navegador = leer_calidad(datos), leer_navegador(datos)
+    return jsonify([publico(encolar(u, calidad, navegador, titulo=u[:300], rapida=True)) for u in urls]), 201
+
+
+def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=False):
     with cerrojo:
         for t in trabajos.values():  # la misma descarga ya en marcha: no duplicar
             if (t["url"], t["calidad"]) == (url, calidad) and not t["cancelar"] \
                     and t["estado"] in ACTIVOS:
-                return jsonify(publico(t))
+                return t
         t = {
             "id": uuid.uuid4().hex, "url": url, "calidad": calidad, "navegador": navegador,
-            "titulo": str(datos.get("titulo") or url)[:300],
-            "miniatura": mini if re.match(r"https?://", mini) else None,
-            "cantidad": 2 if datos.get("lista") else 1,
+            "titulo": titulo, "miniatura": miniatura, "cantidad": cantidad, "rapida": rapida,
             "estado": "en cola", "fase": None, "porcentaje": None, "velocidad": None,
             "restante": None, "error": None, "archivos": [], "cancelar": False,
         }
         trabajos[t["id"]] = t
         guardar()
     pool.submit(descargar, t)
-    return jsonify(publico(t)), 201
+    return t
 
 
 @app.post("/api/trabajos/<id>/reintentar")

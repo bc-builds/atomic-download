@@ -87,6 +87,7 @@ object Motor {
     private const val MAX_LISTA = 50
     private const val MAX_HISTORIAL = 200
     private const val MAX_RAPIDA = 10
+    private const val MAX_ENLACES = 50
     private val CALIDADES_LISTA = listOf(2160, 1440, 1080, 720, 480, 360)
     private const val PROGRESO = "download:@P|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|" +
         "%(progress.total_bytes_estimate)s|%(progress.fragment_index)s|%(progress.fragment_count)s|" +
@@ -200,6 +201,7 @@ object Motor {
             ruta == "/api/trabajos" && metodo == "GET" ->
                 synchronized(trabajos) { JSONArray(trabajos.values.map { it.json() }) }
             ruta == "/api/trabajos" -> crear(datos).json()
+            ruta == "/api/varios" -> { varios(datos); null }
             ruta.endsWith("/reintentar") -> reintentar(ruta.split('/')[3]).json()
             ruta.endsWith("/ya") -> { synchronized(trabajos) { trabajos[ruta.split('/')[3]] }?.conDatos = true; despertar(); null }
             ruta == "/api/novedad" -> Novedad.buscar()
@@ -321,11 +323,23 @@ object Motor {
 
     private fun crear(datos: JSONObject): Trabajo {
         val url = leerUrl(datos)
+        val calidad = leerCalidad(datos)
+        return encolar(Trabajo(url, calidad, datos.optString("titulo").ifEmpty { url }.take(300),
+            datos.optString("miniatura").takeIf { it.startsWith("http") }, datos.optBoolean("lista")))
+    }
+
+    private fun leerCalidad(datos: JSONObject): String {
         val calidad = datos.optString("calidad", "max")
         if (calidad != "max" && calidad != "audio" && !Regex("\\d{2,4}").matches(calidad))
             throw ErrorUsuario("Calidad no válida.")
-        return encolar(Trabajo(url, calidad, datos.optString("titulo").ifEmpty { url }.take(300),
-            datos.optString("miniatura").takeIf { it.startsWith("http") }, datos.optBoolean("lista")))
+        return calidad
+    }
+
+    private fun varios(datos: JSONObject) {
+        val urls = datos.getJSONArray("urls")
+        if (urls.length() > MAX_ENLACES) throw ErrorUsuario("Son demasiados: como mucho $MAX_ENLACES enlaces de una vez.")
+        val calidad = leerCalidad(datos)
+        for (i in 0 until urls.length()) rapida(urls.getString(i), calidad)
     }
 
     /** Desde «Compartir»: a la cola sin preguntar nada. */
@@ -348,7 +362,7 @@ object Motor {
         val n = info.getInt("cantidad")
         t.titulo = info.getString("titulo").take(300)
         t.miniatura = info.optString("miniatura").takeIf { it.startsWith("http") }
-        if (n > MAX_RAPIDA) throw ErrorUsuario("Es una lista de $n vídeos. Pega el enlace en la app para bajarla entera.")
+        if (n > MAX_RAPIDA) throw ErrorUsuario("Es una lista de $n vídeos. Pega solo ese enlace en la app para bajarla entera.")
         t.lista = n > 1
     }
 
@@ -402,7 +416,7 @@ object Motor {
             } while (t.pausado && !t.cancelado)
             if (t.cancelado) return
             t.estado = "procesando"
-            val hechos = terminados(dir)
+            val hechos = terminados(dir).filter { t.calidad != "audio" || it.extension == "mp3" }
             if (hechos.isEmpty()) throw ErrorUsuario("No se ha podido descargar nada de ese enlace.")
             t.archivos = hechos.map { it.name to publicar(it) }
             t.estado = "listo"
@@ -438,6 +452,8 @@ object Motor {
             if (t.calidad == "audio") {
                 p.addOption("--format", "ba/b").addOption("--extract-audio")
                     .addOption("--audio-format", "mp3").addOption("--audio-quality", 0)
+                    // título, artista y carátula dentro del MP3
+                    .addOption("--embed-metadata").addOption("--embed-thumbnail").addOption("--convert-thumbnails", "jpg")
             } else {
                 val res = if (t.calidad == "max") "res" else "res:${t.calidad}"
                 p.addOption("--format", "bv*+ba/b")
@@ -447,8 +463,10 @@ object Motor {
             try {
                 ejecutar(p, t.id) { _, _, linea -> progreso(t, linea) }
             } catch (e: Exception) {
-                // en una lista puede fallar alguno: nos quedamos con los que sí han bajado
-                if (t.cancelado || t.pausado || faltaWifi(t) || !t.lista || terminados(dir).isEmpty()) throw e
+                // En una lista puede fallar alguno: nos quedamos con los que sí han bajado.
+                // Y si lo que falla es la carátula, mejor la canción sin ella que nada.
+                val vale = t.lista || (t.calidad == "audio" && t.estado == "procesando")
+                if (t.cancelado || t.pausado || faltaWifi(t) || !vale || terminados(dir).isEmpty()) throw e
             }
         }
     }
