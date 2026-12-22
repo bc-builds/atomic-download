@@ -134,10 +134,11 @@ def main():
 
 if __name__ == "__main__":
     DATOS.mkdir(parents=True, exist_ok=True)
-    # pythonw no tiene consola: lo que se escriba va a un registro, que empieza de cero en cada arranque
+    # pythonw no tiene consola: lo que se escriba va a un registro
     registro = DATOS / "registro.txt"
     try:
-        sys.stdout = sys.stderr = open(registro, "w", encoding="utf-8", errors="replace", buffering=1)
+        modo = "w" if registro.exists() and registro.stat().st_size > 200_000 else "a"
+        sys.stdout = sys.stderr = open(registro, modo, encoding="utf-8", errors="replace", buffering=1)
     except OSError:
         sys.stdout = sys.stderr = open(os.devnull, "w")
     try:
