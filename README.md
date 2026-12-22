@@ -1,0 +1,49 @@
+# Videobajador
+
+App personal para bajar vídeos pegando el enlace. Funciona en tu ordenador, sin cuentas ni anuncios,
+con [yt-dlp](https://github.com/yt-dlp/yt-dlp) por debajo (YouTube, TikTok, Instagram, X, Twitch, Vimeo y muchas más).
+
+Hay dos versiones con la misma interfaz: la de **ordenador** (Python) y la de **Android** (APK en `android/`).
+
+## Ordenador
+
+Necesitas Python 3.10 o más nuevo. La primera vez tarda un poco porque instala lo que falta (ffmpeg incluido).
+
+- **Windows:** doble clic en `iniciar.bat`
+- **Mac / Linux:** `./iniciar.sh`
+
+Se abre en http://localhost:8765 y los vídeos van a `Descargas/Videobajador`
+(se cambia con la variable de entorno `VIDEOBAJADOR_CARPETA`).
+
+**Desde el móvil:** arranca con `--wifi` y abre en el móvil la dirección que sale en la terminal.
+Úsalo solo en una wifi de confianza: cualquiera en la misma red puede entrar.
+
+## Android
+
+App nativa: baja los vídeos en el propio móvil, sin ordenador. Android 10 o más nuevo.
+
+- En cualquier app: **Compartir → Videobajador** y elige calidad.
+- Se guardan en `Descargas/Videobajador`. Las descargas siguen aunque cambies de app.
+- yt-dlp se actualiza solo una vez al día, al abrir la app.
+- Aquí no se puede usar la sesión del navegador: lo que pida iniciar sesión, desde el ordenador.
+
+Para compilarla (JDK 17 o más nuevo y SDK de Android):
+
+    cd android && ./gradlew assembleRelease
+
+Los APK salen en `android/app/build/outputs/apk/release/` (`arm64-v8a` es el de casi todos los móviles).
+Para firmar siempre con la misma clave, y poder actualizar sin desinstalar, crea `android/firma.properties`
+con `archivo`, `alias` y `clave`. No subas nunca ese archivo ni el `.jks`.
+
+## Si algo no baja
+
+- Reinicia la app: al arrancar se actualiza, y las webs cambian a menudo.
+- Si la web pide iniciar sesión, abre «¿Pide iniciar sesión?» y elige el navegador donde tienes tu cuenta.
+- Lo que lleva DRM (Netflix, Disney+, Prime Video, Spotify…) no se puede bajar.
+
+## Créditos
+
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), [youtubedl-android](https://github.com/yausername/youtubedl-android) (GPL-3.0),
+FFmpeg y la fuente JetBrains Mono (OFL).
+
+Baja solo lo que tengas derecho a guardar.

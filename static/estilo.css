@@ -1,0 +1,95 @@
+/* Mismo lenguaje que schizo-wall: negro, blanco, mono, recto. Solo dos colores. */
+@font-face { font-family: "JetBrains Mono"; src: url(fonts/JetBrainsMono.ttf); font-weight: 100 800; font-display: swap; }
+:root { --n: #000; --b: #ededed; --c: 120px; --margen: 60px; color-scheme: dark; }
+* { box-sizing: border-box; border-radius: 0; }
+[hidden] { display: none !important; }
+html { background: var(--n); }
+body { margin: 0; min-height: 100vh; color: var(--b); -webkit-font-smoothing: antialiased;
+  font: 400 15px/1.6 "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  /* una cruz en cada esquina de casilla */
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'><path d='M60 55v10M55 60h10' stroke='%23ededed' shape-rendering='crispEdges'/></svg>")
+    calc(var(--margen) - var(--c) / 2) calc(var(--c) / -2) / var(--c) var(--c); }
+::selection { background: var(--b); color: var(--n); }
+:focus-visible { outline: 2px solid var(--b); outline-offset: 3px; }
+
+main { padding: 68px var(--margen) var(--c); }
+/* texto sobre banda, para que las cruces no lo ensucien */
+.banda { background: var(--n); padding: 3px 10px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.lema { margin: 0 0 20px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+h1 { margin: 0 0 22px; font-weight: 700; font-size: clamp(42px, 9.2vw, 124px); line-height: 1.18;
+  letter-spacing: -.03em; text-transform: uppercase; }
+h1 .banda { background: var(--b); color: var(--n); padding: 0 .16em; }
+.cursor { display: inline-block; width: .5em; height: 1em; margin-left: .1em; background: var(--b);
+  vertical-align: -.17em; animation: parpadeo 1.2s steps(1) infinite; }
+@keyframes parpadeo { 50% { visibility: hidden; } }
+
+.caja { max-width: calc(var(--c) * 6); }
+label, legend { display: block; padding: 0; }
+.fila { display: flex; margin-top: 12px; }
+input[type=text], select, button, .accion { font: inherit; color: var(--b); background: var(--n); border: 1px solid var(--b); }
+input[type=text] { flex: 1; min-width: 0; height: 58px; padding: 0 18px; border-right: 0; font-size: 16px; }
+input[type=text]:focus { outline: 1px solid var(--b); outline-offset: -4px; }
+input::placeholder { color: var(--b); opacity: 1; }
+button, .accion { cursor: pointer; font-weight: 600; letter-spacing: .06em; text-decoration: none; }
+.lleno { background: var(--b); color: var(--n); height: 58px; padding: 0 30px; font-size: 15px; white-space: nowrap; }
+.lleno:hover { background: var(--n); color: var(--b); }
+button:disabled { cursor: progress; }
+details { margin-top: 12px; font-size: 13px; }
+summary { width: fit-content; cursor: pointer; background: var(--n); padding: 3px 10px; text-decoration: underline; text-underline-offset: 4px; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+details label { display: inline-block; background: var(--n); padding: 3px 10px; margin-top: 10px; }
+select { height: 36px; padding: 0 10px; }
+#aviso { margin: 20px 0 0; }
+#aviso span { background: var(--b); color: var(--n); overflow-wrap: anywhere; }
+
+/* ---- vídeo encontrado ---- */
+#ficha { margin-top: 32px; display: grid; grid-template-columns: calc(var(--c) * 2) 1fr; background: var(--n); border: 1px solid var(--b); }
+#ficha.sinfoto { grid-template-columns: 1fr; }
+#ficha.sinfoto .trama { display: none; }
+#ficha > form { padding: 20px; min-width: 0; }
+h2 { font-size: 17px; font-weight: 600; line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
+#datos { margin: 6px 0 18px; font-size: 13px; }
+fieldset { border: 0; padding: 0; margin: 0 0 20px; min-width: 0; }
+legend { font-size: 13px; margin-bottom: 8px; }
+#calidades { display: flex; flex-wrap: wrap; gap: 6px; }
+#calidades label { position: relative; font-size: 13px; }
+#calidades input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#calidades span { display: block; border: 1px solid var(--b); padding: 7px 12px; }
+#calidades label:hover span { text-decoration: underline; text-underline-offset: 4px; }
+#calidades :checked + span { background: var(--b); color: var(--n); }
+#calidades :focus-visible + span { outline: 2px solid var(--b); outline-offset: 2px; }
+#ficha .lleno { width: 100%; }
+
+/* miniatura en trama de puntos: solo blanco y negro */
+.trama { position: relative; overflow: hidden; background: #000; filter: grayscale(1) contrast(30); isolation: isolate; }
+.trama img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: contrast(.75); }
+.trama::after { content: ""; position: absolute; inset: 0; mix-blend-mode: hard-light; opacity: .5;
+  background: radial-gradient(circle, #000, #fff) 0 0 / 4px 4px; }
+
+/* ---- casillas ---- */
+#descargas { display: grid; grid-template-columns: repeat(auto-fill, calc(var(--c) * 3)); }
+.casilla { position: relative; height: calc(var(--c) * 2); padding: 18px; display: flex; flex-direction: column;
+  align-items: flex-start; box-shadow: 0 0 0 1px var(--b); background: var(--n); }
+/* marco negro alrededor de la foto: separa casillas y deja sitio a la barra */
+.casilla .trama { position: absolute; inset: 7px; }
+.casilla > :not(.trama) { position: relative; }
+.casilla h3 { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.7; max-height: 5.1em; overflow: hidden; overflow-wrap: anywhere; }
+.pct { margin: auto 0 0; font-size: 56px; font-weight: 700; line-height: 1.1; letter-spacing: -.04em; background: var(--b); color: var(--n); padding: 0 8px; }
+.estado { margin: auto 0 8px; font-size: 13px; line-height: 1.7; max-height: 5.1em; overflow: hidden; overflow-wrap: anywhere; }
+.pct:not([hidden]) + .estado { margin-top: 0; }
+.acciones { display: flex; flex-wrap: wrap; max-width: 100%; max-height: 74px; overflow-y: auto; }
+.accion { font-size: 13px; line-height: 1; padding: 11px 14px; margin-right: -1px; }
+.accion:hover, a.accion { background: var(--b); color: var(--n); }
+a.accion:hover { background: var(--n); color: var(--b); }
+.avance { position: absolute !important; left: 0; bottom: 0; height: 7px; background: var(--b); transition: width .4s linear; }
+.pie { margin: 28px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+
+@media (max-width: 780px) {
+  :root { --margen: 20px; --c: calc((100vw - 40px) / 3); }
+  main { padding-top: 56px; }
+  h1 { font-size: 13.2vw; }
+  #ficha { grid-template-columns: 1fr; }
+  #ficha .trama { aspect-ratio: 16/9; }
+  .lleno { padding: 0 18px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

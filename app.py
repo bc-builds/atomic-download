@@ -1,0 +1,322 @@
+"""Videobajador: descargador de vídeos personal (interfaz web local sobre yt-dlp)."""
+import argparse
+import ipaddress
+import os
+import re
+import shutil
+import socket
+import sys
+import threading
+import uuid
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import imageio_ffmpeg
+import yt_dlp
+from flask import Flask, abort, jsonify, request, send_file
+from yt_dlp.utils import DownloadCancelled
+
+CARPETA = Path(os.environ.get("VIDEOBAJADOR_CARPETA", Path.home() / "Downloads" / "Videobajador"))
+NAVEGADORES = {"chrome", "firefox", "edge", "brave", "safari", "opera", "vivaldi", "chromium"}
+CALIDADES_LISTA = [2160, 1440, 1080, 720, 480, 360]
+MAX_LISTA = 50
+
+app = Flask(__name__, static_folder="static", static_url_path="/static")
+pool = ThreadPoolExecutor(max_workers=3)
+trabajos: dict[str, dict] = {}
+cerrojo = threading.Lock()
+
+
+class ErrorUsuario(Exception):
+    pass
+
+
+# ---------- yt-dlp ----------
+
+def opciones_base(navegador=None):
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "noplaylist": True,
+        "playlist_items": f"1-{MAX_LISTA}",
+        "socket_timeout": 20,
+        "ffmpeg_location": shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe(),
+    }
+    # YouTube necesita un motor de JavaScript; usamos el Deno instalado en el entorno.
+    deno = shutil.which("deno", path=str(Path(sys.executable).parent)) or shutil.which("deno")
+    if deno:
+        opts["js_runtimes"] = {"deno": {"path": deno}}
+    if navegador:
+        opts["cookiesfrombrowser"] = (navegador,)
+    return opts
+
+
+def mensaje_error(e):
+    texto = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).removeprefix("ERROR: ").strip()
+    t = texto.lower()
+    pistas = [
+        ("drm", "Este vídeo tiene protección DRM y no se puede descargar."),
+        ("unsupported url", "No encuentro ningún vídeo en ese enlace."),
+        ("could not find", "No he podido leer la sesión de ese navegador."),
+        ("sign in", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
+        ("log in", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
+        ("login", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
+        ("private", "El vídeo es privado."),
+        ("no space left", "No queda espacio en el disco."),
+    ]
+    for clave, bonito in pistas:
+        if clave in t:
+            return bonito
+    return texto[:300] or "Algo ha fallado."
+
+
+def analizar(url, navegador):
+    with yt_dlp.YoutubeDL({**opciones_base(navegador), "extract_flat": "in_playlist"}) as ydl:
+        info = ydl.extract_info(url, download=False)
+    if info.get("_type") == "playlist":
+        entradas = [e for e in info.get("entries") or [] if e]
+        if not entradas:
+            raise ErrorUsuario("No encuentro ningún vídeo en ese enlace.")
+        mini = info.get("thumbnails") or entradas[0].get("thumbnails") or [{}]
+        return {
+            "titulo": info.get("title") or "Lista de vídeos",
+            "autor": info.get("uploader") or info.get("extractor_key"),
+            "miniatura": mini[-1].get("url"),
+            "duracion": None,
+            "cantidad": len(entradas),
+            "calidades": CALIDADES_LISTA,
+        }
+    alturas = {f["height"] for f in info.get("formats") or []
+               if f.get("height") and f.get("vcodec") != "none"}
+    return {
+        "titulo": info.get("title") or url,
+        "autor": info.get("uploader") or info.get("extractor_key"),
+        "miniatura": info.get("thumbnail"),
+        "duracion": info.get("duration"),
+        "cantidad": 1,
+        "calidades": sorted(alturas, reverse=True),
+    }
+
+
+def descargar(trabajo):
+    def progreso(d):
+        if trabajo["cancelar"]:
+            raise DownloadCancelled()
+        if d["status"] == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate")
+            hecho = d.get("downloaded_bytes") or 0
+            if total:
+                porcentaje = 100 * hecho / total
+            elif d.get("fragment_count"):
+                porcentaje = 100 * (d.get("fragment_index") or 0) / d["fragment_count"]
+            else:
+                porcentaje = None
+            info = d.get("info_dict") or {}
+            trabajo.update(
+                estado="bajando",
+                fase="audio" if info.get("vcodec") == "none" else "vídeo",
+                porcentaje=None if porcentaje is None else round(min(porcentaje, 100), 1),
+                velocidad=d.get("speed"),
+                restante=d.get("eta"),
+            )
+
+    def posproceso(d):
+        if trabajo["cancelar"]:
+            raise DownloadCancelled()
+        if d["status"] == "started" and d.get("postprocessor") != "MoveFiles":
+            trabajo.update(estado="procesando")
+
+    if trabajo["cancelar"]:
+        trabajo["estado"] = "cancelado"
+        return
+
+    opts = {
+        **opciones_base(trabajo["navegador"]),
+        "paths": {"home": str(CARPETA)},
+        "outtmpl": "%(title).150B [%(id).40B]%(height& {}p|)s.%(ext)s",
+        "windowsfilenames": True,
+        "progress_hooks": [progreso],
+        "postprocessor_hooks": [posproceso],
+        "concurrent_fragment_downloads": 4,
+        "ignoreerrors": "only_download" if trabajo["cantidad"] > 1 else False,
+    }
+    calidad = trabajo["calidad"]
+    if calidad == "audio":
+        opts["format"] = "ba/b"
+        opts["postprocessors"] = [
+            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"}]
+    else:
+        # A igual resolución, H.264/AAC: se reproduce en cualquier aparato.
+        res = "res" if calidad == "max" else f"res:{calidad}"
+        opts["format"] = "bv*+ba/b"
+        opts["format_sort"] = [res, "fps", "vcodec:h264", "acodec:aac"]
+        opts["merge_output_format"] = "mp4/mkv"
+
+    try:
+        trabajo["estado"] = "preparando"
+        CARPETA.mkdir(parents=True, exist_ok=True)
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(trabajo["url"], download=True) or {}
+        entradas = info["entries"] if "entries" in info else [info]
+        archivos = [r["filepath"] for e in entradas if e
+                    for r in e.get("requested_downloads") or [] if r.get("filepath")]
+        archivos = [a for a in archivos if os.path.isfile(a)]
+        if not archivos:
+            raise ErrorUsuario("No se ha podido descargar nada de ese enlace.")
+        trabajo.update(archivos=archivos, porcentaje=100, estado="listo")
+    except DownloadCancelled:
+        trabajo["estado"] = "cancelado"
+    except Exception as e:  # yt-dlp puede lanzar casi cualquier cosa
+        trabajo.update(estado="error", error=mensaje_error(e))
+
+
+# ---------- API ----------
+
+def es_local():
+    return ipaddress.ip_address(request.remote_addr).is_loopback
+
+
+@app.before_request
+def comprobar_host():
+    """Solo localhost o una IP: evita que otra web use la app (DNS rebinding)."""
+    host = urlsplit(f"//{request.host}").hostname or ""
+    if host == "localhost":
+        return
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        abort(403)
+
+
+def leer_peticion():
+    datos = request.get_json()  # exige application/json: corta peticiones de otras webs
+    if not isinstance(datos, dict):
+        raise ErrorUsuario("Petición incorrecta.")
+    url = str(datos.get("url") or "").strip()
+    # En el móvil «compartir» suele pegar texto + enlace: nos quedamos con el enlace.
+    m = re.search(r"https?://\S+", url)
+    if m:
+        url = m.group()
+    elif re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", url):
+        url = "https://" + url
+    else:
+        raise ErrorUsuario("Eso no parece un enlace.")
+    navegador = datos.get("navegador") or None
+    if navegador and (navegador not in NAVEGADORES or not es_local()):
+        raise ErrorUsuario("La sesión del navegador solo se puede usar desde el propio ordenador.")
+    return datos, url, navegador
+
+
+@app.errorhandler(ErrorUsuario)
+def error_usuario(e):
+    return jsonify(error=str(e)), 400
+
+
+def publico(t):
+    return {
+        **{k: t[k] for k in ("id", "titulo", "miniatura", "calidad", "estado", "fase", "porcentaje",
+                             "velocidad", "restante", "error")},
+        "archivos": [os.path.basename(a) for a in t["archivos"]],
+    }
+
+
+@app.get("/")
+def inicio():
+    return app.send_static_file("index.html")
+
+
+@app.get("/api/config")
+def config():
+    return jsonify(carpeta=str(CARPETA), local=es_local())
+
+
+@app.post("/api/info")
+def info():
+    _, url, navegador = leer_peticion()
+    try:
+        return jsonify(url=url, **analizar(url, navegador))
+    except Exception as e:
+        raise ErrorUsuario(mensaje_error(e)) from e
+
+
+@app.get("/api/trabajos")
+def listar():
+    with cerrojo:
+        return jsonify([publico(t) for t in trabajos.values()])
+
+
+@app.post("/api/trabajos")
+def crear():
+    datos, url, navegador = leer_peticion()
+    calidad = str(datos.get("calidad") or "max")
+    if calidad not in ("max", "audio") and not re.fullmatch(r"\d{2,4}", calidad):
+        raise ErrorUsuario("Calidad no válida.")
+    mini = str(datos.get("miniatura") or "")[:2000]
+    with cerrojo:
+        for t in trabajos.values():  # la misma descarga ya en marcha: no duplicar
+            if (t["url"], t["calidad"]) == (url, calidad) and not t["cancelar"] \
+                    and t["estado"] in ("en cola", "preparando", "bajando", "procesando"):
+                return jsonify(publico(t))
+        t = {
+            "id": uuid.uuid4().hex, "url": url, "calidad": calidad, "navegador": navegador,
+            "titulo": str(datos.get("titulo") or url)[:300],
+            "miniatura": mini if re.match(r"https?://", mini) else None,
+            "cantidad": 2 if datos.get("lista") else 1,
+            "estado": "en cola", "fase": None, "porcentaje": None, "velocidad": None,
+            "restante": None, "error": None, "archivos": [], "cancelar": False,
+        }
+        trabajos[t["id"]] = t
+    pool.submit(descargar, t)
+    return jsonify(publico(t)), 201
+
+
+@app.delete("/api/trabajos/<id>")
+def quitar(id):
+    """Cancela si está en marcha y lo quita del muro. El archivo ya bajado no se borra."""
+    with cerrojo:
+        t = trabajos.pop(id, None)
+    if t:
+        t["cancelar"] = True
+    return "", 204
+
+
+@app.get("/api/trabajos/<id>/archivo/<int:n>")
+def archivo(id, n):
+    t = trabajos.get(id)
+    if not t or n >= len(t["archivos"]) or not os.path.isfile(t["archivos"][n]):
+        abort(404)
+    return send_file(t["archivos"][n], as_attachment="ver" not in request.args)
+
+
+def ip_wifi():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))  # UDP: no envía nada, solo elige la interfaz
+            return s.getsockname()[0]
+        except OSError:
+            return "IP-DE-ESTE-ORDENADOR"
+
+
+def main():
+    p = argparse.ArgumentParser(description="Descargador de vídeos personal")
+    p.add_argument("--wifi", action="store_true", help="permite entrar desde el móvil (misma red)")
+    p.add_argument("--puerto", type=int, default=8765)
+    p.add_argument("--sin-navegador", action="store_true", help="no abrir el navegador al arrancar")
+    a = p.parse_args()
+
+    from waitress import serve
+    url = f"http://localhost:{a.puerto}"
+    print(f"\n  Videobajador en {url}")
+    if a.wifi:
+        print(f"  Desde el móvil: http://{ip_wifi()}:{a.puerto}  (cualquiera en tu wifi puede entrar)")
+    print(f"  Los vídeos van a {CARPETA}\n  Ctrl+C para cerrar\n", flush=True)
+    if not a.sin_navegador:
+        threading.Timer(1, webbrowser.open, [url]).start()
+    serve(app, host="0.0.0.0" if a.wifi else "127.0.0.1", port=a.puerto, threads=12)
+
+
+if __name__ == "__main__":
+    main()

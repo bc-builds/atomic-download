@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<meta name="referrer" content="no-referrer">
+<title>Videobajador</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='8' y='8' width='16' height='16' fill='%23ededed'/></svg>">
+<link rel="stylesheet" href="/static/estilo.css">
+</head>
+<body>
+<main>
+  <p class="lema"><span class="banda">&gt; videobajador_</span></p>
+  <h1><span class="banda">Pega el<br>enlace</span><span class="cursor" aria-hidden="true"></span></h1>
+  <div class="caja">
+    <form id="buscar">
+      <label for="url"><span class="banda">YouTube, TikTok, Instagram, X, Twitch y muchas más.</span></label>
+      <div class="fila">
+        <input id="url" type="text" inputmode="url" autocomplete="off" autocapitalize="off"
+               spellcheck="false" placeholder="https://" required autofocus>
+        <button id="analizar" class="lleno">Buscar</button>
+      </div>
+      <details id="sesion" hidden>
+        <summary>¿Pide iniciar sesión?</summary>
+        <label for="navegador">Usar mi sesión de</label>
+        <select id="navegador">
+          <option value="">ninguno</option>
+          <option value="chrome">Chrome</option>
+          <option value="firefox">Firefox</option>
+          <option value="edge">Edge</option>
+          <option value="brave">Brave</option>
+          <option value="safari">Safari</option>
+          <option value="opera">Opera</option>
+          <option value="vivaldi">Vivaldi</option>
+          <option value="chromium">Chromium</option>
+        </select>
+      </details>
+    </form>
+    <p id="aviso" role="alert" hidden><span class="banda"></span></p>
+
+    <div id="ficha" hidden>
+      <div class="trama"><img alt="" referrerpolicy="no-referrer"></div>
+      <form id="bajar">
+        <h2 id="titulo"></h2>
+        <p id="datos"></p>
+        <fieldset>
+          <legend>Calidad</legend>
+          <div id="calidades"></div>
+        </fieldset>
+        <button class="lleno">Descargar ↓</button>
+      </form>
+    </div>
+    <p class="pie" id="carpeta" hidden><span class="banda"></span></p>
+  </div>
+
+  <section id="descargas" aria-label="Descargas"></section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+flask>=3
+waitress>=3
+yt-dlp[default]
+imageio-ffmpeg
+deno

@@ -1,0 +1,180 @@
+const $ = id => document.getElementById(id);
+let local = false, video = null, temporizador;
+
+// En la app de Android no hay servidor: se habla con Kotlin a través de «Nativo»
+const nativo = window.Nativo, pendientes = new Map();
+let turno = 0;
+function responder(n, r) { pendientes.get(n)?.(r); pendientes.delete(n); }
+
+async function api(ruta, metodo = 'GET', cuerpo) {
+  if (nativo) {
+    const r = await new Promise(ok => {
+      pendientes.set(++turno, ok);
+      nativo.pedir(turno, ruta, metodo, cuerpo ? JSON.stringify(cuerpo) : null);
+    });
+    if (r.error) throw Error(r.error);
+    return r.datos;
+  }
+  let res;
+  try {
+    res = await fetch(ruta, { method: metodo, headers: cuerpo && { 'Content-Type': 'application/json' },
+      body: cuerpo && JSON.stringify(cuerpo) });
+  } catch { throw Error('La app no responde. ¿Sigue abierta en el ordenador?'); }
+  const datos = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) throw Error(datos?.error || 'Algo ha fallado.');
+  return datos;
+}
+function avisar(texto) { $('aviso').firstElementChild.textContent = texto || ''; $('aviso').hidden = !texto; }
+
+function duracion(s) {
+  if (s == null) return '';
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+}
+
+$('buscar').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  avisar(); $('ficha').hidden = true;
+  const b = $('analizar');
+  b.disabled = true; b.textContent = 'Buscando…';
+  const navegador = $('navegador').value;
+  try {
+    video = { ...await api('/api/info', 'POST', { url: $('url').value, navegador }), navegador };
+    mostrar();
+  } catch (e) { avisar(e.message); }
+  b.disabled = false; b.textContent = 'Buscar';
+});
+// pegar un enlace = buscar directamente
+$('url').addEventListener('paste', () => setTimeout(() => {
+  if (/https?:\/\/\S+/.test($('url').value) && !$('analizar').disabled) $('buscar').requestSubmit();
+}));
+
+// enlace que llega con «Compartir» desde otra app de Android
+function recibir(texto) {
+  if (!texto) return;
+  $('url').value = texto.match(/https?:\/\/\S+/)?.[0] ?? texto;
+  scrollTo(0, 0);
+  if (!$('analizar').disabled) $('buscar').requestSubmit();
+}
+
+function ponerFoto(img, src, fallo) {
+  img.onerror = fallo;
+  if (src) img.src = src; else img.removeAttribute('src');
+}
+
+function mostrar() {
+  ponerFoto($('ficha').querySelector('img'), video.miniatura, () => $('ficha').classList.add('sinfoto'));
+  $('ficha').classList.toggle('sinfoto', !video.miniatura);
+  $('titulo').textContent = video.titulo;
+  $('datos').textContent = [video.autor, duracion(video.duracion),
+    video.cantidad > 1 && `${video.cantidad} vídeos (se bajan todos)`].filter(Boolean).join(' / ');
+  const opciones = [['max', 'Máxima'], ...video.calidades.map(c => [String(c), c + 'p']), ['audio', 'Solo audio (MP3)']];
+  $('calidades').replaceChildren(...opciones.map(([valor, texto], i) => {
+    const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span');
+    Object.assign(r, { type: 'radio', name: 'calidad', value: valor, checked: i === 0 });
+    s.textContent = texto;
+    l.append(r, s);
+    return l;
+  }));
+  $('ficha').hidden = false;
+}
+
+$('bajar').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const calidad = new FormData(ev.target).get('calidad');
+  // se limpia ya, para poder buscar otro sin esperar
+  $('ficha').hidden = true; $('url').value = ''; avisar();
+  try {
+    const t = await api('/api/trabajos', 'POST', { url: video.url, titulo: video.titulo, miniatura: video.miniatura,
+      navegador: video.navegador, lista: video.cantidad > 1, calidad });
+    await refrescar();
+    $('t' + t.id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) { avisar(e.message); }
+});
+
+function textoEstado(t) {
+  if (t.estado === 'bajando') {
+    return [`Bajando ${t.fase}`, t.velocidad && (t.velocidad < 1e6 ? `${Math.ceil(t.velocidad / 1e3)} KB/s` : `${(t.velocidad / 1e6).toFixed(1)} MB/s`),
+      t.restante != null && `quedan ${duracion(t.restante)}`].filter(Boolean).join(' / ');
+  }
+  return { 'en cola': 'En cola', preparando: 'Preparando…', procesando: 'Montando archivo…',
+    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3' }[t.calidad] || t.calidad + 'p'), cancelado: 'Cancelado', error: t.error }[t.estado];
+}
+
+function casilla(t) {
+  const e = document.createElement('article');
+  e.className = 'casilla';
+  e.id = 't' + t.id;
+  e.innerHTML = `<div class="trama"><img alt="" referrerpolicy="no-referrer"></div><h3><span class="banda"></span></h3>
+    <p class="pct" hidden></p><p class="estado"><span class="banda"></span></p><div class="acciones"></div><i class="avance"></i>`;
+  const trama = e.querySelector('.trama');
+  trama.hidden = !t.miniatura;
+  ponerFoto(trama.firstElementChild, t.miniatura, () => { trama.hidden = true; });
+  e.querySelector('h3 span').textContent = t.titulo;
+  return e;
+}
+
+function actualizar(e, t) {
+  const activo = !['listo', 'error', 'cancelado'].includes(t.estado);
+  const pct = t.estado === 'bajando' ? t.porcentaje : null;
+  e.querySelector('.pct').hidden = pct == null;
+  e.querySelector('.pct').textContent = pct == null ? '' : Math.floor(pct) + '%';
+  e.querySelector('.avance').style.width = (pct ?? 0) + '%';
+  e.querySelector('.estado span').textContent = textoEstado(t);
+  if (e.dataset.estado === t.estado) return;   // no rehacer botones si no hace falta
+  e.dataset.estado = t.estado;
+  const acciones = t.archivos.map((nombre, i) => {
+    const a = document.createElement('a');
+    a.href = `/api/trabajos/${t.id}/archivo/${i}` + (local ? '?ver=1' : '');
+    if (local) a.target = '_blank';
+    if (nativo) a.onclick = ev => { ev.preventDefault(); nativo.abrir(t.id, i); };
+    a.className = 'accion';
+    a.title = nombre;
+    a.textContent = t.archivos.length > 1 ? `${i + 1}` : local || nativo ? 'Ver ▶' : 'Guardar aquí ↓';
+    return a;
+  });
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'accion';
+  b.textContent = activo ? 'Cancelar' : 'Quitar';
+  b.onclick = async () => {
+    try { await api('/api/trabajos/' + t.id, 'DELETE'); await refrescar(); } catch (err) { avisar(err.message); }
+  };
+  e.querySelector('.acciones').replaceChildren(...acciones, b);
+}
+
+async function refrescar() {
+  clearTimeout(temporizador);
+  let lista;
+  try { lista = await api('/api/trabajos'); }
+  catch { temporizador = setTimeout(refrescar, 4000); return; }
+  clearTimeout(temporizador);
+  const caja = $('descargas'), ids = new Set(lista.map(t => 't' + t.id));
+  [...caja.children].forEach(e => ids.has(e.id) || e.remove());
+  for (const t of lista) {   // las nuevas, delante
+    let e = $('t' + t.id);
+    if (!e) caja.prepend(e = casilla(t));
+    actualizar(e, t);
+  }
+  const activos = lista.some(t => !['listo', 'error', 'cancelado'].includes(t.estado));
+  temporizador = setTimeout(refrescar, activos ? 700 : 5000);
+}
+
+api('/api/config').then(c => {
+  local = c.local;
+  $('sesion').hidden = !local;
+  $('carpeta').firstElementChild.textContent = 'Se guarda en ' + c.carpeta;
+  $('carpeta').hidden = false;
+}).catch(e => avisar(e.message)).then(refrescar);
+
+// Encaja las casillas con las cruces del fondo
+function encajar() {
+  const caja = $('descargas'), c = parseFloat(getComputedStyle(caja).gridTemplateColumns) / 3;
+  const fin = document.querySelector('.caja').getBoundingClientRect().bottom + scrollY;
+  if (c) caja.style.marginTop = Math.ceil((fin + 40) / c) * c - fin + 'px';
+}
+new ResizeObserver(encajar).observe(document.querySelector('.caja'));
+addEventListener('resize', encajar);
+
+if (nativo) recibir(nativo.compartido());
