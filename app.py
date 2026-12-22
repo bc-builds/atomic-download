@@ -21,11 +21,14 @@ from flask import Flask, abort, jsonify, request, send_file
 from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegThumbnailsConvertorPP
 from yt_dlp.utils import DownloadCancelled, PostProcessingError
 
+import portapapeles
+
 sys.path.append(str(Path(__file__).resolve().parent / "complementos"))
 from yt_dlp_plugins.postprocessor.compatible import MAX_LIMITE, CompatiblePP  # noqa: E402
 
 CARPETA = Path(os.environ.get("ATOMIC_DOWNLOAD_CARPETA", Path.home() / "Downloads" / "Atomic Download"))
 HISTORIAL = Path(os.environ.get("ATOMIC_DOWNLOAD_HISTORIAL", Path.home() / ".atomic-download" / "historial.json"))
+AJUSTES = HISTORIAL.with_name("ajustes.json")
 MAX_HISTORIAL = 200
 ACTIVOS = ("en cola", "preparando", "bajando", "procesando")
 NAVEGADORES = {"chrome", "firefox", "edge", "brave", "safari", "opera", "vivaldi", "chromium"}
@@ -72,7 +75,7 @@ def cargar():
         print(f"No he podido leer el historial: {e}", file=sys.stderr)
         return
     for t in lista:
-        t["cancelar"] = False
+        t["cancelar"] = t["copiado"] = False
         if t["estado"] in ACTIVOS:
             t.update(estado="error", error="Se cortó al cerrar la app.")
         elif t["estado"] == "listo":
@@ -80,6 +83,33 @@ def cargar():
             if not t["archivos"]:
                 continue  # lo has borrado o movido: fuera del muro
         trabajos[t["id"]] = t
+
+
+# ---------- copiar al terminar ----------
+
+def leer_ajustes():
+    try:
+        copiar = json.loads(AJUSTES.read_text(encoding="utf-8")).get("copiar", True)
+    except (OSError, ValueError, AttributeError):
+        copiar = True
+    return {"copiar": bool(copiar) if portapapeles.DISPONIBLE else None}  # None: aquí no se puede
+
+
+def copiar_al_terminar(trabajo, archivos):
+    """Deja lo recién bajado en el portapapeles. Si venía en tanda, junto con lo que ya haya acabado de ella."""
+    if trabajo["cancelar"] or not leer_ajustes()["copiar"]:
+        return
+    with cerrojo:
+        tanda = [t for t in trabajos.values() if t is trabajo or (
+            trabajo.get("tanda") and t.get("tanda") == trabajo["tanda"] and t["estado"] == "listo")]
+        rutas = [os.path.abspath(a) for t in tanda for a in (archivos if t is trabajo else t["archivos"]) if os.path.isfile(a)]
+        try:
+            portapapeles.copiar(rutas)
+        except Exception as e:  # el vídeo está bajado igualmente
+            print(f"No he podido copiar al portapapeles: {e}", file=sys.stderr)
+            return
+        for t in trabajos.values():
+            t["copiado"] = any(t is x for x in tanda)
 
 
 # ---------- yt-dlp ----------
@@ -276,6 +306,7 @@ def descargar(trabajo):
         archivos = [a for a in archivos if os.path.isfile(a)]
         if not archivos:
             raise ErrorUsuario("No se ha podido descargar nada de ese enlace.")
+        copiar_al_terminar(trabajo, archivos)
         trabajo.update(archivos=archivos, porcentaje=100, estado="listo")
     except DownloadCancelled:
         pass  # ya no está en el muro
@@ -348,6 +379,7 @@ def publico(t):
         **{k: t[k] for k in ("id", "titulo", "miniatura", "calidad", "estado", "fase", "porcentaje",
                              "velocidad", "restante", "error")},
         "archivos": [os.path.basename(a) for a in t["archivos"]],
+        "copiado": bool(t.get("copiado")),
     }
 
 
@@ -359,6 +391,23 @@ def inicio():
 @app.get("/api/config")
 def config():
     return jsonify(app="atomic-download", carpeta=str(CARPETA), local=es_local())
+
+
+@app.get("/api/ajustes")
+def ver_ajustes():
+    return jsonify(leer_ajustes())
+
+
+@app.post("/api/ajustes")
+def cambiar_ajustes():
+    datos = request.get_json()
+    if not es_local():
+        abort(403)
+    if not isinstance(datos, dict) or not isinstance(datos.get("copiar"), bool):
+        raise ErrorUsuario("Petición incorrecta.")
+    AJUSTES.parent.mkdir(parents=True, exist_ok=True)
+    AJUSTES.write_text(json.dumps({"copiar": datos["copiar"]}), encoding="utf-8")
+    return "", 204
 
 
 @app.post("/api/info")
@@ -396,10 +445,11 @@ def crear_varios():
         raise ErrorUsuario(f"Son demasiados: como mucho {MAX_ENLACES} enlaces de una vez.")
     urls = [leer_url({"url": u}) for u in urls]
     calidad, navegador = leer_calidad(datos), leer_navegador(datos)
-    return jsonify([publico(encolar(u, calidad, navegador, titulo=u[:300], rapida=True)) for u in urls]), 201
+    tanda = uuid.uuid4().hex
+    return jsonify([publico(encolar(u, calidad, navegador, titulo=u[:300], rapida=True, tanda=tanda)) for u in urls]), 201
 
 
-def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=False):
+def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=False, tanda=None):
     with cerrojo:
         for t in trabajos.values():  # la misma descarga ya en marcha: no duplicar
             if (t["url"], t["calidad"]) == (url, calidad) and not t["cancelar"] \
@@ -408,6 +458,7 @@ def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=
         t = {
             "id": uuid.uuid4().hex, "url": url, "calidad": calidad, "navegador": navegador,
             "titulo": titulo, "miniatura": miniatura, "cantidad": cantidad, "rapida": rapida,
+            "tanda": tanda, "copiado": False,
             "estado": "en cola", "fase": None, "porcentaje": None, "velocidad": None,
             "restante": None, "error": None, "archivos": [], "cancelar": False,
         }

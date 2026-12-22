@@ -46,6 +46,10 @@ try {
   if ($LASTEXITCODE) { throw 'Ha fallado la descarga de prueba' }
   Start-Sleep 7; Captura '5-descargas'
 
+  $c = @([Windows.Forms.Clipboard]::GetFileDropList())
+  if ($c.Count -ne 2 -or @($c | Where-Object { $_ -like "$carpeta\junto-*Discord.mp4" -and (Test-Path -LiteralPath $_) }).Count -ne 2) { throw "En el portapapeles hay: $c" }
+  Write-Host 'ok: los dos videos de la tanda estan copiados'
+
   $lista = (Invoke-WebRequest http://127.0.0.1:8765/api/trabajos).Content | ConvertFrom-Json
   Invoke-RestMethod "http://127.0.0.1:8765/api/trabajos/$($lista[0].id)/carpeta" -Method Post -ContentType application/json -Body '{}' | Out-Null
   $shell = New-Object -ComObject Shell.Application
@@ -67,7 +71,7 @@ try {
   Esperar 'se vuelve a abrir' 60 { Responde }
   $crudo = (Invoke-WebRequest http://127.0.0.1:8765/api/trabajos).Content
   $guardados = $crudo | ConvertFrom-Json   # Invoke-RestMethod entrega la lista como un solo objeto
-  if ($guardados.Count -ne 3 -or ($guardados.estado -ne 'listo')) { throw "No recuerda el historial: $crudo" }
+  if ($guardados.Count -ne 5 -or ($guardados.estado -ne 'listo')) { throw "No recuerda el historial: $crudo" }
   Write-Host 'ok: recuerda el historial'
   Start-Process $Instalador '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
   if (-not (Test-Path "$app\python\pythonw.exe")) { throw 'Ha fallado instalar encima' }

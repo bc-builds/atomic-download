@@ -200,7 +200,7 @@ function textoEstado(t) {
     return t.calidad === 'discord' ? 'Ajustando para que quepa en Discord' : 'Convirtiendo a MP4 para que se vea en todas partes';
   }
   return { 'en cola': 'En cola', esperando: 'Esperando al wifi', preparando: 'Preparando…', procesando: 'Montando archivo…',
-    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', discord: 'para Discord' }[t.calidad] || t.calidad + 'p'), cancelado: 'Cancelado', error: t.error }[t.estado];
+    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', discord: 'para Discord' }[t.calidad] || t.calidad + 'p') + (t.copiado ? ' / copiado, pégalo con Ctrl+V' : ''), cancelado: 'Cancelado', error: t.error }[t.estado];
 }
 
 function casilla(t) {
@@ -280,15 +280,18 @@ async function mirarNovedad() {
   $('novedad').hidden = false;
 }
 
-// ---- ajustes (solo Android) ----
+// ---- ajustes: compartir y wifi en Android, copiar en Windows ----
 async function cargarAjustes() {
   const a = await api('/api/ajustes');
-  $('rapida').value = a.rapida;
-  $('soloWifi').checked = a.soloWifi;
-  $('ajustes').hidden = false;
+  $('rapida').value = a.rapida ?? '';
+  $('soloWifi').checked = !!a.soloWifi;
+  $('copiar').checked = !!a.copiar;
+  $('ajustesMovil').hidden = !nativo;
+  $('ajusteCopiar').hidden = a.copiar == null;
+  $('ajustes').hidden = !nativo && a.copiar == null;
 }
 $('ajustes').addEventListener('change', () =>
-  api('/api/ajustes', 'POST', { rapida: $('rapida').value, soloWifi: $('soloWifi').checked }).catch(e => avisar(e.message)));
+  api('/api/ajustes', 'POST', nativo ? { rapida: $('rapida').value, soloWifi: $('soloWifi').checked } : { copiar: $('copiar').checked }).catch(e => avisar(e.message)));
 
 async function refrescar() {
   clearTimeout(temporizador);
@@ -311,7 +314,8 @@ api('/api/config').then(c => {
   local = c.local;
   $('sesion').hidden = !local;
   $('cuentas').hidden = !nativo;
-  if (nativo) { pintarCuentas(); cargarAjustes(); mirarNovedad(); }
+  if (nativo) { pintarCuentas(); mirarNovedad(); }
+  if (nativo || local) cargarAjustes().catch(e => avisar(e.message));
   $('carpeta').firstElementChild.textContent = 'Se guarda en ' + c.carpeta;
   $('carpeta').hidden = false;
 }).catch(e => avisar(e.message)).then(refrescar);

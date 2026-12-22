@@ -3,7 +3,7 @@ name: Instalador de Windows
 on:
   push:
     branches: [main, instalador]  # en «instalador» se prueba sin publicar
-    paths: ["app.py", "requirements.txt", "static/**", "complementos/**", "windows/**", ".github/workflows/windows.yml"]
+    paths: ["app.py", "portapapeles.py", "requirements.txt", "static/**", "complementos/**", "windows/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -37,7 +37,7 @@ jobs:
           & $py -I -m ensurepip --upgrade
           & $py -I -m pip install -q --disable-pip-version-check --no-warn-script-location -r requirements.txt
           Remove-Item -Recurse -Force paquete/python/Lib/test, paquete/python/Lib/idlelib, paquete/python/include, paquete/python/libs -ErrorAction SilentlyContinue
-          Copy-Item app.py, windows/escritorio.py, windows/icono.ico paquete
+          Copy-Item app.py, portapapeles.py, windows/escritorio.py, windows/icono.ico paquete
           Copy-Item -Recurse static, complementos paquete
           $ff = & $py -I -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
           New-Item -ItemType Directory arte-bmp | Out-Null

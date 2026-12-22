@@ -1,8 +1,10 @@
 """Prueba de principio a fin contra la app abierta: monta una web con un vídeo y lo baja. Uso: probar.py PUERTO CARPETA"""
+import ctypes
 import functools
 import http.server
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,9 +44,15 @@ def api(ruta, datos=None):
     r = urllib.request.Request(f"http://127.0.0.1:{puerto}/api/{ruta}", data=json.dumps(datos).encode() if datos else None,
                                headers={"Content-Type": "application/json"})
     with abrir(r, timeout=30) as x:
-        return json.load(x)
+        return json.loads(x.read() or b"null")
 
 
+def hay_archivos_copiados():
+    return bool(ctypes.windll.user32.IsClipboardFormatAvailable(15))
+
+
+assert api("ajustes") == {"copiar": True}
+api("ajustes", {"copiar": False})
 info = api("info", {"url": base + "/v.html"})
 assert info["calidades"] == [360], info
 ids = {api("trabajos", {"url": base + "/v.html", "calidad": c})["id"] for c in ("max", "audio")}
@@ -62,6 +70,9 @@ dentro = subprocess.run([ff, "-i", str(mp3)], capture_output=True).stderr.decode
 assert "attached pic" in dentro and "Los Átomos" in dentro, dentro
 assert mp4.stat().st_size > 10000 and not list(carpeta.glob(".tmp-*"))
 
+assert not hay_archivos_copiados(), "ha copiado con el ajuste quitado"
+api("ajustes", {"copiar": True})
+
 # un VP9 con Opus tiene que acabar en MP4 con H.264 y AAC, que es lo que Discord reproduce
 subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=25", "-f", "lavfi", "-i", "sine=440", "-t", "2",
                 "-c:v", "libvpx-vp9", "-cpu-used", "8", "-deadline", "realtime", "-c:a", "libopus", "raro.webm"], cwd=web, check=True)
@@ -70,4 +81,12 @@ while (t := next(t for t in api("trabajos") if t["id"] == raro))["estado"] not i
     time.sleep(0.3)
 dentro = subprocess.run([ff, "-i", str(next(carpeta.glob("raro*.mp4")))], capture_output=True).stderr.decode("utf-8", "replace")
 assert "Video: h264" in dentro and "Audio: aac" in dentro and not list(carpeta.glob("*.webm")), dentro
+assert hay_archivos_copiados(), "no ha copiado el vídeo"
+
+# dos enlaces a la vez: se copian juntos (lo comprueba probar.ps1)
+for n in "ab":
+    shutil.copy(web / "raro.webm", web / f"junto-{n}.webm")
+ids = {t["id"] for t in api("varios", {"urls": [f"{base}/junto-{n}.webm" for n in "ab"], "calidad": "discord"})}
+while time.time() < fin and any(t["estado"] not in ("listo", "error") for t in api("trabajos") if t["id"] in ids):
+    time.sleep(0.3)
 print("TODO BIEN")

@@ -18,6 +18,8 @@ en otro formato se convierten solos (`complementos/`). Por encima de 1080p se de
 
 «Para Discord» ajusta además el vídeo para que pese menos de 10 MB, el límite de las cuentas gratis (hasta 8 minutos).
 
+En Windows, lo que acaba de bajar se queda copiado: en Discord basta con Ctrl+V. Se quita en Ajustes.
+
 ## Ordenador
 
 **Windows:** descarga `Atomic-Download-Instalador-….exe` de la última versión «para Windows» en
