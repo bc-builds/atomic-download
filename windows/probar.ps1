@@ -43,7 +43,7 @@ Write-Host 'ok: Windows la reconoce como app y se puede anclar'
 Intro
 try {
   Esperar 'la app responde' 60 { Responde }
-  Start-Sleep 8; Captura '4-app'
+  Start-Sleep 3; Captura '4-app-a'; Start-Sleep 9; Captura '4-app-b'
   Esperar 'abre su propia ventana' 20 { Ventana }
   if (Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*--app=*' }) { throw 'Ha abierto Edge' }
   $carpeta = (Invoke-RestMethod http://127.0.0.1:8765/api/config).carpeta

@@ -104,33 +104,37 @@ def traer_delante(h):
     user.SetForegroundWindow(w.HWND(h))
 
 
-def retocar(ventana):
-    """Barra de título negra, como la app, y clic derecho para copiar y pegar."""
+def en_la_ventana(ventana, hacer):
+    """Ejecuta algo en el hilo de la ventana. Son retoques: si fallan, se sigue sin ellos."""
     try:
         from System import Action
-
-        def hacer():
-            negro, claro = ctypes.c_int(0), ctypes.c_int(0xEDEDED)
-            h = ctypes.c_void_p(ventana.native.Handle.ToInt64())
-            for atributo, valor in ((20, ctypes.c_int(1)), (35, negro), (36, claro)):  # lo que no conozca Windows 10 lo ignora
-                ctypes.windll.dwmapi.DwmSetWindowAttribute(h, atributo, ctypes.byref(valor), 4)
-            ventana.native.browser.webview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
-
         ventana.native.Invoke(Action(hacer))
     except Exception as e:
         print(f"Ventana sin retocar: {e}", flush=True)
 
 
+def titulo_negro(ventana):
+    h = ctypes.c_void_p(ventana.native.Handle.ToInt64())
+    for atributo, valor in ((20, 1), (35, 0x000000), (36, 0xEDEDED)):  # lo que no conozca Windows 10 lo ignora
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(h, atributo, ctypes.byref(ctypes.c_int(valor)), 4)
+
+
+def clic_derecho(ventana):
+    ventana.native.browser.webview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
+
+
 def ventana_propia(url):
     """Enseña la app en una ventana normal de Windows hasta que se cierre. False si aquí no se puede."""
     try:
+        ancho, alto = (ctypes.windll.user32.GetSystemMetrics(n) for n in (0, 1))
         import webview
         from webview.platforms import winforms
         if not winforms._is_chromium():
             raise RuntimeError("falta WebView2")
-        ventana = webview.create_window(TITULO, url, js_api=Puente(), width=1100, height=860, min_size=(380, 480),
+        ventana = webview.create_window(TITULO, url, js_api=Puente(), width=min(1100, ancho - 40), height=min(860, alto - 80), min_size=(380, 480),
                                         background_color="#000000", text_select=True)
-        ventana.events.loaded += lambda: retocar(ventana)
+        ventana.events.shown += lambda: en_la_ventana(ventana, lambda: titulo_negro(ventana))
+        ventana.events.loaded += lambda: en_la_ventana(ventana, lambda: clic_derecho(ventana))
         webview.start(gui="edgechromium", private_mode=False, storage_path=str(DATOS / "ventana"))
         return True
     except Exception as e:
