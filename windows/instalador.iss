@@ -1,6 +1,6 @@
 ; Instalador de Windows (Inno Setup). Lo compila .github/workflows/windows.yml
 #ifndef Version
-  #define Version "1.7"
+  #define Version "1.8"
 #endif
 
 [Setup]
@@ -42,11 +42,11 @@ Source: "..\static\fonts\JetBrainsMono.ttf"; Flags: dontcopy
 Source: "..\paquete\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Atomic Download"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\escritorio.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icono.ico"
-Name: "{autodesktop}\Atomic Download"; Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\escritorio.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icono.ico"; Check: QuiereIcono
+Name: "{autoprograms}\Atomic Download"; Filename: "{app}\python\Atomic Download.exe"; Parameters: "-I ""{app}\escritorio.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icono.ico"; AppUserModelID: "AtomicDownload.App"
+Name: "{autodesktop}\Atomic Download"; Filename: "{app}\python\Atomic Download.exe"; Parameters: "-I ""{app}\escritorio.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icono.ico"; AppUserModelID: "AtomicDownload.App"; Check: QuiereIcono
 
 [Run]
-Filename: "{app}\python\pythonw.exe"; Parameters: "-I ""{app}\escritorio.py"""; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Atomic Download}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\python\Atomic Download.exe"; Parameters: "-I ""{app}\escritorio.py"""; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Atomic Download}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; los vídeos y el historial se quedan

@@ -1,4 +1,4 @@
-"""Copia archivos al portapapeles de Windows, como si los copiaras en el Explorador: en Discord basta con Ctrl+V."""
+"""Portapapeles de Windows: copia archivos como el Explorador (en Discord basta con Ctrl+V) y lee texto."""
 import ctypes
 import struct
 import sys
@@ -51,3 +51,27 @@ def copiar(rutas):
         finally:
             if ventana:
                 user.DestroyWindow(ventana)
+
+
+def leer():
+    """El texto copiado, o None. La ventana propia lo usa para pegar el enlace sin pedir permiso."""
+    from ctypes import wintypes as w
+    user, kernel = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    user.OpenClipboard.argtypes = [w.HWND]
+    user.GetClipboardData.restype, user.GetClipboardData.argtypes = w.HANDLE, [w.UINT]
+    kernel.GlobalLock.restype, kernel.GlobalLock.argtypes = w.LPVOID, [w.HGLOBAL]
+    kernel.GlobalUnlock.argtypes = [w.HGLOBAL]
+    with _uno:
+        if not user.OpenClipboard(None):
+            return None
+        try:
+            bloque = user.GetClipboardData(13)  # CF_UNICODETEXT
+            sitio = bloque and kernel.GlobalLock(bloque)
+            if not sitio:
+                return None
+            try:
+                return ctypes.wstring_at(sitio)[:100_000]
+            finally:
+                kernel.GlobalUnlock(bloque)
+        finally:
+            user.CloseClipboard()

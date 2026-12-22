@@ -16,7 +16,8 @@ function Esperar($que, $s, [scriptblock]$c) {
 }
 function Responde { try { (Invoke-RestMethod http://127.0.0.1:8765/api/config -TimeoutSec 2).app -eq 'atomic-download' } catch { $false } }
 # por proceso: preguntarle por HTTP la mantendría despierta
-function Procesos { @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.ExecutablePath -like "$app\*" }).Count }
+function Procesos { @(Get-CimInstance Win32_Process -Filter "Name='Atomic Download.exe'" | Where-Object { $_.ExecutablePath -like "$app\*" }).Count }
+function Ventana { Get-Process 'Atomic Download' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Atomic Download' } | Select-Object -First 1 }
 function Asistente { Get-Process | Where-Object { $_.MainWindowTitle -like '*Atomic Download*' -and $_.ProcessName -like 'Atomic-Download-Instalador*' } | Select-Object -First 1 }
 function Intro { [V]::SetForegroundWindow((Asistente).MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 400; [Windows.Forms.SendKeys]::SendWait('{ENTER}') }
 
@@ -35,11 +36,16 @@ Start-Sleep 5; Captura '3-listo'
 foreach ($c in "$([Environment]::GetFolderPath('Desktop'))\Atomic Download.lnk", $menu) {
   if (-not (Test-Path $c)) { throw "Falta el acceso directo $c" }
 }
+$anclable = Get-StartApps | Where-Object { $_.AppID -eq 'AtomicDownload.App' }
+if ($anclable.Name -ne 'Atomic Download') { throw 'Windows no la reconoce como app: no se podria anclar' }
+Write-Host 'ok: Windows la reconoce como app y se puede anclar'
+[Windows.Forms.Clipboard]::SetText('mira https://example.com/pegado-solo')
 Intro
 try {
   Esperar 'la app responde' 60 { Responde }
   Start-Sleep 8; Captura '4-app'
-  Esperar 'abre su ventana' 20 { Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*--app=http://localhost:8765*' } }
+  Esperar 'abre su propia ventana' 20 { Ventana }
+  if (Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*--app=*' }) { throw 'Ha abierto Edge' }
   $carpeta = (Invoke-RestMethod http://127.0.0.1:8765/api/config).carpeta
   $env:PYTHONUTF8 = 1
   & "$app\python\python.exe" windows\probar.py 8765 $carpeta
@@ -59,22 +65,22 @@ try {
   Start-Sleep 1; Captura '6-carpeta'
   $shell.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $carpeta } | ForEach-Object { $_.Quit() }
 
-  Start-Process "$app\python\pythonw.exe" "-I `"$app\escritorio.py`"" -Wait
+  Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`"" -Wait
   $n = Procesos
   if ($n -ne 1) { throw "Al abrirla dos veces hay $n copias" }
   Write-Host 'ok: abrirla dos veces no la duplica'
 
-  Get-Process msedge | Where-Object MainWindowHandle -ne 0 | ForEach-Object { $_.CloseMainWindow() | Out-Null; Start-Sleep 1; $_.Refresh(); if (-not $_.HasExited) { $_.CloseMainWindow() | Out-Null } }
+  (Ventana).CloseMainWindow() | Out-Null
   Esperar 'al cerrar la ventana se cierra la app' 60 { (Procesos) -eq 0 }
 
-  Start-Process "$app\python\pythonw.exe" "-I `"$app\escritorio.py`""
+  Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`""
   Esperar 'se vuelve a abrir' 60 { Responde }
   $crudo = (Invoke-WebRequest http://127.0.0.1:8765/api/trabajos).Content
   $guardados = $crudo | ConvertFrom-Json   # Invoke-RestMethod entrega la lista como un solo objeto
   if ($guardados.Count -ne 5 -or ($guardados.estado -ne 'listo')) { throw "No recuerda el historial: $crudo" }
   Write-Host 'ok: recuerda el historial'
   Start-Process $Instalador '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
-  if (-not (Test-Path "$app\python\pythonw.exe")) { throw 'Ha fallado instalar encima' }
+  if (-not (Test-Path "$app\python\Atomic Download.exe")) { throw 'Ha fallado instalar encima' }
   Write-Host 'ok: se instala encima con la app abierta'
 } finally {
   if (Test-Path "$datos\registro.txt") { Write-Host '--- registro'; Get-Content "$datos\registro.txt" -Encoding utf8 }

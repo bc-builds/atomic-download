@@ -520,6 +520,22 @@ def carpeta(id):
     return "", 204
 
 
+@app.post("/api/trabajos/<id>/abrir/<int:n>")
+def abrir(id, n):
+    """Abre el archivo con el reproductor de Windows. Lo usa la versión instalada."""
+    request.get_json()
+    if not es_local() or sys.platform != "win32":
+        abort(403)
+    t = trabajos.get(id)
+    if not t or n >= len(t["archivos"]) or not os.path.isfile(t["archivos"][n]):
+        raise ErrorUsuario("El archivo ya no está: lo has movido o borrado.")
+    try:
+        os.startfile(t["archivos"][n])
+    except OSError:
+        raise ErrorUsuario("No tienes ningún programa que abra este archivo.")
+    return "", 204
+
+
 def mostrar_en_carpeta(ruta):
     ruta = os.path.abspath(ruta)
     if sys.platform == "win32":

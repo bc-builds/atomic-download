@@ -23,7 +23,7 @@ const instalar = '<div class="boton lleno" style="left:60px;width:200px">Instala
 const pantallas = {
   inicio: `<h1 style="width:396px">INSTALA</h1><p>Baja vídeos de YouTube, TikTok, Instagram, X y muchas más.<br>Va todo incluido: no hace falta instalar nada aparte.</p>${instalar}${marca(true)}<small>Solo para tu usuario. No pide permisos de administrador.</small>`,
   instalando: `<h1 style="width:553px">INSTALANDO</h1><p>Copiando los archivos. Tarda un minuto o menos.</p><div class="barra"></div>`,
-  listo: `<h1 style="width:291px">LISTO</h1><p>Lo tienes en el menú Inicio como Atomic Download.<br>Copia un enlace, ábrelo y se pega solo.</p><div class="boton lleno" style="left:60px;width:200px">Abrir →</div><div class="boton" style="left:276px;width:140px">Cerrar</div>`,
+  listo: `<h1 style="width:291px">LISTO</h1><p>Lo tienes en el menú Inicio como Atomic Download.<br>Para tenerlo a mano, ábrelo y ánclalo a la barra de tareas.</p><div class="boton lleno" style="left:60px;width:200px">Abrir →</div><div class="boton" style="left:276px;width:140px">Cerrar</div>`,
   vacia: marca(false),
 };
 const recortes = { inicio: { 'b-instalar': [60, 314, 200, 52], 'marca-si': [284, 314, 280, 52] },

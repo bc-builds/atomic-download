@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 1.7.${{ github.run_number }}
+  VERSION: 1.8.${{ github.run_number }}
 
 jobs:
   instalador:
@@ -35,8 +35,15 @@ jobs:
           Move-Item nuget/tools paquete/python
           $py = "$pwd/paquete/python/python.exe"
           & $py -I -m ensurepip --upgrade
-          & $py -I -m pip install -q --disable-pip-version-check --no-warn-script-location -r requirements.txt
+          & $py -I -m pip install -q --disable-pip-version-check --no-warn-script-location -r requirements.txt -r windows/requisitos.txt
           Remove-Item -Recurse -Force paquete/python/Lib/test, paquete/python/Lib/idlelib, paquete/python/include, paquete/python/libs -ErrorAction SilentlyContinue
+          # el ejecutable de la app: el de Python con nuestro nombre e icono
+          $exe = "$pwd/paquete/python/Atomic Download.exe"
+          Copy-Item paquete/python/pythonw.exe $exe
+          $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object FullName | Select-Object -Last 1).FullName
+          & $signtool remove /s $exe   # la firma de Python dejaría de valer al cambiarlo
+          Invoke-WebRequest https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe -OutFile rcedit.exe
+          ./rcedit.exe $exe --set-icon windows/icono.ico --set-version-string FileDescription "Atomic Download" --set-version-string ProductName "Atomic Download" --set-version-string OriginalFilename "Atomic Download.exe" --set-file-version $env:VERSION --set-product-version $env:VERSION
           Copy-Item app.py, portapapeles.py, windows/escritorio.py, windows/icono.ico paquete
           Copy-Item -Recurse static, complementos paquete
           $ff = & $py -I -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"

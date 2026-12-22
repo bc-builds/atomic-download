@@ -1,0 +1,1 @@
+pywebview>=6.2,<7   # la ventana de la versión instalada

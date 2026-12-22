@@ -24,6 +24,8 @@ PUERTOS = range(8765, 8775)
 LATIDO = 5           # segundos entre comprobaciones
 SIN_NOTICIAS = 36    # latidos sin saber de la ventana para darla por cerrada (3 min; minimizada pregunta menos)
 TRAS_ADIOS = 2       # latidos de margen cuando la ventana avisa de que se cierra (puede ser una recarga)
+ID = "AtomicDownload.App"  # el mismo que en los accesos directos (instalador.iss): así se puede anclar a la barra de tareas
+TITULO = "Atomic Download"
 SIN_CONSOLA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -68,9 +70,87 @@ def actualizar_motor():
         print(f"yt-dlp sin actualizar: {e}", flush=True)
 
 
+class Puente:
+    """Lo que la página puede pedirle a la ventana."""
+
+    def portapapeles(self):
+        import portapapeles
+        return portapapeles.leer()
+
+
+def ventana_abierta():
+    """La ventana que ya haya, aunque sea de otra copia. Se mira la clase: una carpeta puede llamarse igual."""
+    from ctypes import wintypes as w
+    user, halladas = ctypes.windll.user32, []
+
+    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def mirar(h, _):
+        titulo, clase = ctypes.create_unicode_buffer(99), ctypes.create_unicode_buffer(99)
+        user.GetWindowTextW(w.HWND(h), titulo, 99)
+        user.GetClassNameW(w.HWND(h), clase, 99)
+        if titulo.value == TITULO and clase.value.startswith("WindowsForms10.") and user.IsWindowVisible(w.HWND(h)):
+            halladas.append(h)
+        return True
+
+    user.EnumWindows(mirar, 0)
+    return halladas[0] if halladas else None
+
+
+def traer_delante(h):
+    from ctypes import wintypes as w
+    user = ctypes.windll.user32
+    if user.IsIconic(w.HWND(h)):
+        user.ShowWindow(w.HWND(h), 9)  # SW_RESTORE
+    user.SetForegroundWindow(w.HWND(h))
+
+
+def retocar(ventana):
+    """Barra de título negra, como la app, y clic derecho para copiar y pegar."""
+    try:
+        from System import Action
+
+        def hacer():
+            negro, claro = ctypes.c_int(0), ctypes.c_int(0xEDEDED)
+            h = ctypes.c_void_p(ventana.native.Handle.ToInt64())
+            for atributo, valor in ((20, ctypes.c_int(1)), (35, negro), (36, claro)):  # lo que no conozca Windows 10 lo ignora
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(h, atributo, ctypes.byref(valor), 4)
+            ventana.native.browser.webview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
+
+        ventana.native.Invoke(Action(hacer))
+    except Exception as e:
+        print(f"Ventana sin retocar: {e}", flush=True)
+
+
+def ventana_propia(url):
+    """Enseña la app en una ventana normal de Windows hasta que se cierre. False si aquí no se puede."""
+    try:
+        import webview
+        from webview.platforms import winforms
+        if not winforms._is_chromium():
+            raise RuntimeError("falta WebView2")
+        ventana = webview.create_window(TITULO, url, js_api=Puente(), width=1100, height=860, min_size=(380, 480),
+                                        background_color="#000000", text_select=True)
+        ventana.events.loaded += lambda: retocar(ventana)
+        webview.start(gui="edgechromium", private_mode=False, storage_path=str(DATOS / "ventana"))
+        return True
+    except Exception as e:
+        print(f"Sin ventana propia, uso el navegador: {e}", flush=True)
+        return False
+
+
 def abrir_ventana(url):
+    """True si ha sido una ventana propia y ya se ha cerrado."""
     if os.environ.get("ATOMIC_DOWNLOAD_SIN_VENTANA"):
-        return
+        return False
+    if os.name == "nt":
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ID)
+        if ventana_propia(url):
+            return True
+    abrir_navegador(url)
+    return False
+
+
+def abrir_navegador(url):
     carpetas = [os.environ.get(v) for v in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
     for exe in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
         for c in carpetas:
@@ -111,7 +191,10 @@ def main():
 
     for puerto in PUERTOS:
         if ya_abierta(puerto):
-            return abrir_ventana(f"http://localhost:{puerto}")
+            abierta = os.name == "nt" and ventana_abierta()
+            if abierta:
+                return traer_delante(abierta)
+            return abrir_ventana(f"http://localhost:{puerto}")  # se cerró con descargas a medias: la misma, otra vez a la vista
         try:
             servidor = atomic.crear_servidor("127.0.0.1", puerto)
             break
@@ -124,7 +207,8 @@ def main():
     threading.Thread(target=servidor.run, daemon=True).start()
     threading.Thread(target=actualizar_motor, daemon=True).start()
     print(f"En marcha en el puerto {puerto}", flush=True)
-    abrir_ventana(f"http://localhost:{puerto}")
+    if abrir_ventana(f"http://localhost:{puerto}"):
+        vida["quedan"] = 0
     while vida["quedan"] > 0 or atomic.hay_activos():
         time.sleep(LATIDO)
         vida["quedan"] -= 1

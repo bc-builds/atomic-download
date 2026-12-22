@@ -3,6 +3,8 @@ let local = false, video = null, temporizador;
 
 // En la app de Android no hay servidor: se habla con Kotlin a través de «Nativo»
 const nativo = window.Nativo, pendientes = new Map();
+// En la versión instalada de Windows, la ventana da acceso a un par de cosas de Python (windows/escritorio.py)
+const ventana = () => window.pywebview?.api;
 let turno = 0;
 function responder(n, r) { pendientes.get(n)?.(r); pendientes.delete(n); }
 
@@ -106,6 +108,8 @@ async function mirarPortapapeles() {
   let texto = null;
   try {
     if (nativo) texto = nativo.portapapeles();
+    else if (ventana()?.portapapeles) texto = await ventana().portapapeles();
+    else if (window.chrome?.webview) return;   // ventana propia aún sin preparar: avisará con pywebviewready
     else if (document.hasFocus()) texto = await navigator.clipboard.readText();
   } catch { return; }   // sin permiso, o el navegador no deja: se pega a mano
   const enlace = enlaces(texto).join(' ');
@@ -115,7 +119,7 @@ async function mirarPortapapeles() {
   $('url').value = enlace;
   avisar();
 }
-if (!nativo) addEventListener('focus', mirarPortapapeles);
+if (!nativo) for (const e of ['focus', 'pywebviewready']) addEventListener(e, mirarPortapapeles);
 
 // enlace que llega con «Compartir» desde otra app de Android
 function recibir(texto) {
@@ -234,6 +238,11 @@ function actualizar(e, t) {
     a.href = `/api/trabajos/${t.id}/archivo/${i}` + (local ? '?ver=1' : '');
     if (local) a.target = '_blank';
     if (nativo) a.onclick = ev => { ev.preventDefault(); nativo.abrir(t.id, i); };
+    else if (local) a.onclick = ev => {   // en la ventana propia, con el reproductor de Windows
+      if (!ventana()) return;
+      ev.preventDefault();
+      api(`/api/trabajos/${t.id}/abrir/${i}`, 'POST', {}).catch(err => avisar(err.message));
+    };
     a.className = 'accion';
     a.title = nombre;
     a.textContent = t.archivos.length > 1 ? `${i + 1}` : local || nativo ? 'Ver ▶' : 'Guardar aquí ↓';
@@ -289,6 +298,7 @@ async function cargarAjustes() {
   $('ajustesMovil').hidden = !nativo;
   $('ajusteCopiar').hidden = a.copiar == null;
   $('ajustes').hidden = !nativo && a.copiar == null;
+  $('ajustes').open = !nativo;   // en el PC solo hay una casilla: a la vista
 }
 $('ajustes').addEventListener('change', () =>
   api('/api/ajustes', 'POST', nativo ? { rapida: $('rapida').value, soloWifi: $('soloWifi').checked } : { copiar: $('copiar').checked }).catch(e => avisar(e.message)));
