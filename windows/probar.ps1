@@ -56,7 +56,10 @@ try {
 
   Start-Process "$app\python\pythonw.exe" "-I `"$app\escritorio.py`""
   Esperar 'se vuelve a abrir' 60 { Responde }
-  if (@(Invoke-RestMethod http://127.0.0.1:8765/api/trabajos).Count -ne 2) { throw 'No recuerda el historial' }
+  $crudo = (Invoke-WebRequest http://127.0.0.1:8765/api/trabajos).Content
+  $guardados = $crudo | ConvertFrom-Json   # Invoke-RestMethod entrega la lista como un solo objeto
+  if ($guardados.Count -ne 2 -or ($guardados.estado -ne 'listo')) { throw "No recuerda el historial: $crudo" }
+  Write-Host 'ok: recuerda el historial'
   Start-Process $Instalador '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
   if (-not (Test-Path "$app\python\pythonw.exe")) { throw 'Ha fallado instalar encima' }
   Write-Host 'ok: se instala encima con la app abierta'
@@ -65,6 +68,7 @@ try {
 }
 Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
 Esperar 'se desinstala' 60 { -not (Test-Path "$app\python") }
-if (Test-Path $datos) { throw 'Quedan restos en AppData' }
+Esperar 'no deja restos en AppData' 30 { -not (Test-Path $datos) }
+Esperar 'quita los accesos directos' 30 { -not (Test-Path $menu) }
 if (-not (Get-ChildItem $carpeta -Filter *.mp4)) { throw 'Ha borrado los videos' }
 Write-Host 'TODO BIEN'
