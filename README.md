@@ -13,6 +13,9 @@ Firefox y Safari no lo permiten y hay que pegarlo a mano).
 Se pueden pegar varios enlaces a la vez (hasta 50) y bajan todos con la misma calidad. Los MP3 llevan título,
 artista y carátula.
 
+Los vídeos quedan en MP4 con H.264 y AAC, para que Discord, WhatsApp y demás los enseñen con reproductor; si la web los da
+en otro formato se convierten solos (`complementos/`). Por encima de 1080p se deja el códec original.
+
 ## Ordenador
 
 **Windows:** descarga `Atomic-Download-Instalador-….exe` de la última versión «para Windows» en

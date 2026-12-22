@@ -46,6 +46,15 @@ try {
   if ($LASTEXITCODE) { throw 'Ha fallado la descarga de prueba' }
   Start-Sleep 7; Captura '5-descargas'
 
+  $lista = (Invoke-WebRequest http://127.0.0.1:8765/api/trabajos).Content | ConvertFrom-Json
+  Invoke-RestMethod "http://127.0.0.1:8765/api/trabajos/$($lista[0].id)/carpeta" -Method Post -ContentType application/json -Body '{}' | Out-Null
+  $shell = New-Object -ComObject Shell.Application
+  Esperar 'abre la carpeta con el archivo seleccionado' 20 {
+    @($shell.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $carpeta -and $_.Document.SelectedItems().Count -eq 1 }).Count -gt 0
+  }
+  Start-Sleep 1; Captura '6-carpeta'
+  $shell.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $carpeta } | ForEach-Object { $_.Quit() }
+
   Start-Process "$app\python\pythonw.exe" "-I `"$app\escritorio.py`"" -Wait
   $n = Procesos
   if ($n -ne 1) { throw "Al abrirla dos veces hay $n copias" }
@@ -58,7 +67,7 @@ try {
   Esperar 'se vuelve a abrir' 60 { Responde }
   $crudo = (Invoke-WebRequest http://127.0.0.1:8765/api/trabajos).Content
   $guardados = $crudo | ConvertFrom-Json   # Invoke-RestMethod entrega la lista como un solo objeto
-  if ($guardados.Count -ne 2 -or ($guardados.estado -ne 'listo')) { throw "No recuerda el historial: $crudo" }
+  if ($guardados.Count -ne 3 -or ($guardados.estado -ne 'listo')) { throw "No recuerda el historial: $crudo" }
   Write-Host 'ok: recuerda el historial'
   Start-Process $Instalador '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
   if (-not (Test-Path "$app\python\pythonw.exe")) { throw 'Ha fallado instalar encima' }

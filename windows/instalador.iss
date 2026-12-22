@@ -1,6 +1,6 @@
 ; Instalador de Windows (Inno Setup). Lo compila .github/workflows/windows.yml
 #ifndef Version
-  #define Version "1.5"
+  #define Version "1.6"
 #endif
 
 [Setup]
@@ -33,6 +33,7 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 ; al actualizar, nada de restos de la versión anterior
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\static"
+Type: filesandordirs; Name: "{app}\complementos"
 
 [Files]
 ; pantallas del instalador (arte/generar.js), para cada escala de Windows

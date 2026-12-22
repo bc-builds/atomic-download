@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import threading
 import uuid
@@ -19,6 +20,9 @@ import yt_dlp
 from flask import Flask, abort, jsonify, request, send_file
 from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegThumbnailsConvertorPP
 from yt_dlp.utils import DownloadCancelled, PostProcessingError
+
+sys.path.append(str(Path(__file__).resolve().parent / "complementos"))
+from yt_dlp_plugins.postprocessor.compatible import CompatiblePP  # noqa: E402
 
 CARPETA = Path(os.environ.get("ATOMIC_DOWNLOAD_CARPETA", Path.home() / "Downloads" / "Atomic Download"))
 HISTORIAL = Path(os.environ.get("ATOMIC_DOWNLOAD_HISTORIAL", Path.home() / ".atomic-download" / "historial.json"))
@@ -206,7 +210,12 @@ def descargar(trabajo):
         if trabajo["cancelar"]:
             raise DownloadCancelled()
         if d["status"] == "started" and d.get("postprocessor") != "MoveFiles":
-            trabajo.update(estado="procesando")
+            trabajo.update(estado="procesando", fase=None)
+
+    def conversion(porcentaje):
+        if trabajo["cancelar"]:
+            raise DownloadCancelled()
+        trabajo.update(estado="procesando", fase="conversión", porcentaje=round(porcentaje, 1))
 
     if trabajo["cancelar"]:
         return
@@ -253,6 +262,8 @@ def descargar(trabajo):
         with yt_dlp.YoutubeDL(opts) as ydl:
             if calidad == "audio":
                 ydl.add_post_processor(Caratula(ydl))
+            else:
+                ydl.add_post_processor(CompatiblePP(ydl, conversion))
             info = ydl.extract_info(trabajo["url"], download=True) or {}
         entradas = info["entries"] if "entries" in info else [info]
         archivos = [r["filepath"] for e in entradas if e
@@ -437,6 +448,33 @@ def archivo(id, n):
     if not t or n >= len(t["archivos"]) or not os.path.isfile(t["archivos"][n]):
         abort(404)
     return send_file(t["archivos"][n], as_attachment="ver" not in request.args)
+
+
+@app.post("/api/trabajos/<id>/carpeta")
+def carpeta(id):
+    """Abre la carpeta con el archivo ya seleccionado. Solo en el propio ordenador."""
+    request.get_json()  # como en las demás: corta peticiones de otras webs
+    if not es_local():
+        abort(403)
+    t = trabajos.get(id)
+    ruta = next((a for a in t["archivos"] if os.path.isfile(a)), None) if t else None
+    if not ruta:
+        raise ErrorUsuario("El archivo ya no está: lo has movido o borrado.")
+    mostrar_en_carpeta(ruta)
+    return "", 204
+
+
+def mostrar_en_carpeta(ruta):
+    ruta = os.path.abspath(ruta)
+    if sys.platform == "win32":
+        subprocess.Popen(f'explorer /select,"{ruta}"')  # explorer no entiende la ruta entre comillas de otra forma
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", ruta])
+    else:
+        try:
+            subprocess.Popen(["xdg-open", os.path.dirname(ruta)])
+        except FileNotFoundError:
+            raise ErrorUsuario(f"No puedo abrir la carpeta. Está en {os.path.dirname(ruta)}")
 
 
 def ip_wifi():

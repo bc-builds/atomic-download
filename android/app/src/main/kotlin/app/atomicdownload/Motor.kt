@@ -113,6 +113,7 @@ object Motor {
                     FFmpeg.init(ctx)
                     temporal().deleteRecursively()  // restos de una vez anterior
                     Sesiones.limpiar(ctx)
+                    copiarComplementos()
                     quitarBorrados()
                 } catch (e: Exception) {
                     Log.e(TAG, "no arranca", e)
@@ -148,6 +149,15 @@ object Motor {
     }
 
     private fun temporal() = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "tmp")
+
+    private fun complementos() = File(ctx.noBackupFilesDir, "complementos")
+
+    private fun copiarComplementos() {
+        val ruta = "yt_dlp_plugins/postprocessor/compatible.py"
+        val f = File(complementos(), "atomic/$ruta")  // yt-dlp busca un nivel más abajo de la carpeta que se le da
+        f.parentFile!!.mkdirs()
+        ctx.assets.open(ruta).use { de -> f.outputStream().use { de.copyTo(it) } }
+    }
 
     // ---------- historial ----------
 
@@ -459,6 +469,8 @@ object Motor {
                 p.addOption("--format", "bv*+ba/b")
                     .addOption("--format-sort", "$res,fps,vcodec:h264,acodec:aac")
                     .addOption("--merge-output-format", "mp4/mkv")
+                    // MP4 con H.264 y AAC, para que Discord y compañía lo enseñen con reproductor
+                    .addOption("--plugin-dirs", complementos().absolutePath).addOption("--use-postprocessor", "Compatible")
             }
             try {
                 ejecutar(p, t.id) { _, _, linea -> progreso(t, linea) }
@@ -477,6 +489,13 @@ object Motor {
 
     private fun progreso(t: Trabajo, linea: String) {
         if (linea.startsWith("@M")) {
+            t.estado = "procesando"
+            t.fase = null
+            return
+        }
+        if (linea.startsWith("@C|")) {
+            t.fase = "conversión"
+            t.porcentaje = linea.substring(3).trim().toDoubleOrNull()
             t.estado = "procesando"
             return
         }

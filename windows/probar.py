@@ -57,8 +57,17 @@ while time.time() < fin:
 print(json.dumps(mios, ensure_ascii=True, indent=1))
 assert all(t["estado"] == "listo" for t in mios)
 mp3 = next(carpeta.glob("*.mp3"))
-mp4 = next(carpeta.glob("*.mp4"))
+mp4 = next(carpeta.glob("Canci*.mp4"))
 dentro = subprocess.run([ff, "-i", str(mp3)], capture_output=True).stderr.decode("utf-8", "replace")
 assert "attached pic" in dentro and "Los Átomos" in dentro, dentro
 assert mp4.stat().st_size > 10000 and not list(carpeta.glob(".tmp-*"))
+
+# un VP9 con Opus tiene que acabar en MP4 con H.264 y AAC, que es lo que Discord reproduce
+subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=25", "-f", "lavfi", "-i", "sine=440", "-t", "2",
+                "-c:v", "libvpx-vp9", "-cpu-used", "8", "-deadline", "realtime", "-c:a", "libopus", "raro.webm"], cwd=web, check=True)
+raro = api("trabajos", {"url": base + "/raro.webm", "titulo": "raro", "calidad": "max"})["id"]
+while (t := next(t for t in api("trabajos") if t["id"] == raro))["estado"] not in ("listo", "error") and time.time() < fin:
+    time.sleep(0.3)
+dentro = subprocess.run([ff, "-i", str(next(carpeta.glob("raro*.mp4")))], capture_output=True).stderr.decode("utf-8", "replace")
+assert "Video: h264" in dentro and "Audio: aac" in dentro and not list(carpeta.glob("*.webm")), dentro
 print("TODO BIEN")

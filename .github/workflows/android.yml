@@ -3,7 +3,7 @@ name: APK de Android
 on:
   push:
     branches: [main]
-    paths: ["android/**", "static/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "static/**", "complementos/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 concurrency: apk

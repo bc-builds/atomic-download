@@ -3,12 +3,14 @@ package app.atomicdownload
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -155,6 +157,19 @@ class MainActivity : Activity() {
         fun compartir(id: String) = runOnUiThread {
             val uris = Motor.archivos(id)
             if (uris.isNotEmpty()) startActivity(Avisos.compartir(this@MainActivity, uris))
+        }
+
+        /** La carpeta de las descargas en la app de archivos; si el móvil no deja, Descargas. */
+        @JavascriptInterface
+        fun carpeta() = runOnUiThread {
+            val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:${Motor.CARPETA}")
+            val intentos = listOf(
+                Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR),
+                Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+            val abierta = intentos.any {
+                try { startActivity(it); true } catch (e: ActivityNotFoundException) { false } catch (e: SecurityException) { false }
+            }
+            if (!abierta) Toast.makeText(this@MainActivity, "Está en Descargas/Atomic Download", Toast.LENGTH_LONG).show()
         }
 
         @JavascriptInterface

@@ -157,9 +157,11 @@ function mostrar() {
   $('datos').textContent = [video.autor, duracion(video.duracion),
     video.cantidad > 1 && `${video.cantidad} vídeos (se bajan todos)`].filter(Boolean).join(' / ');
   const opciones = [['max', 'Máxima'], ...video.calidades.map(c => [String(c), c + 'p']), ['audio', 'Solo audio (MP3)']];
-  $('calidades').replaceChildren(...opciones.map(([valor, texto], i) => {
+  // por encima de 1080p no hay H.264: Discord y compañía no siempre lo reproducen
+  const porDefecto = video.calidades[0] > 1080 || video.varios ? String(video.calidades.find(c => c <= 1080) ?? 'max') : 'max';
+  $('calidades').replaceChildren(...opciones.map(([valor, texto]) => {
     const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span');
-    Object.assign(r, { type: 'radio', name: 'calidad', value: valor, checked: i === 0 });
+    Object.assign(r, { type: 'radio', name: 'calidad', value: valor, checked: valor === porDefecto });
     const b = peso(valor);
     s.textContent = b ? `${texto} ~${megas(b)}` : texto;
     l.append(r, s);
@@ -191,6 +193,7 @@ function textoEstado(t) {
     return [`Bajando ${t.fase}`, t.velocidad && (t.velocidad < 1e6 ? `${Math.ceil(t.velocidad / 1e3)} KB/s` : `${(t.velocidad / 1e6).toFixed(1)} MB/s`),
       t.restante != null && `quedan ${duracion(t.restante)}`].filter(Boolean).join(' / ');
   }
+  if (t.estado === 'procesando' && t.fase === 'conversión') return 'Convirtiendo a MP4 para que se vea en todas partes';
   return { 'en cola': 'En cola', esperando: 'Esperando al wifi', preparando: 'Preparando…', procesando: 'Montando archivo…',
     listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3' }[t.calidad] || t.calidad + 'p'), cancelado: 'Cancelado', error: t.error }[t.estado];
 }
@@ -213,7 +216,8 @@ function actualizar(e, t) {
     trama.hidden = !t.miniatura;
     ponerFoto(trama.firstElementChild, t.miniatura, () => { trama.hidden = true; });
   }
-  const pct = t.estado === 'bajando' ? t.porcentaje : null;
+  const convierte = t.estado === 'procesando' && t.fase === 'conversión';
+  const pct = t.estado === 'bajando' || convierte ? t.porcentaje : null;
   e.querySelector('.pct').hidden = pct == null;
   e.querySelector('.pct').textContent = pct == null ? '' : Math.floor(pct) + '%';
   e.querySelector('.avance').style.width = (pct ?? 0) + '%';
@@ -236,6 +240,10 @@ function actualizar(e, t) {
     acciones.push(r);
   };
   if (nativo && t.estado === 'listo') boton('Compartir', () => nativo.compartir(t.id));
+  if (t.estado === 'listo' && (nativo || local)) boton('Abrir carpeta', async () => {
+    if (nativo) return nativo.carpeta();
+    try { await api(`/api/trabajos/${t.id}/carpeta`, 'POST', {}); } catch (err) { avisar(err.message); }
+  });
   if (t.estado === 'esperando') boton('Bajar ya', async () => {
     try { await api(`/api/trabajos/${t.id}/ya`, 'POST'); await refrescar(); } catch (err) { avisar(err.message); }
   });
