@@ -97,13 +97,14 @@ class MainActivity : Activity() {
     private inner class Puente {
         @JavascriptInterface
         fun pedir(n: Int, ruta: String, metodo: String, cuerpo: String?) {
-            if (ruta == "/api/trabajos" && metodo == "POST") runOnUiThread(::pedirPermisoAvisos)
+            if (ruta.startsWith("/api/trabajos") && metodo == "POST") runOnUiThread(::pedirPermisoAvisos)
             hilos.execute {
                 val r = JSONObject()
                 try {
                     r.put("datos", Motor.atender(ruta, metodo, cuerpo) ?: JSONObject.NULL)
                 } catch (e: Exception) {
                     if (e !is ErrorUsuario) Log.e("Atomic Download", ruta, e)
+                    r.put("sesion", (e as? ErrorUsuario)?.sesion ?: JSONObject.NULL)
                     r.put("error", (e as? ErrorUsuario)?.message ?: "Algo ha fallado.")
                 }
                 runOnUiThread { if (!isDestroyed) web.evaluateJavascript("responder($n, $r)", null) }
@@ -125,6 +126,12 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun iniciarSesion(sitio: String) = runOnUiThread {
+            @Suppress("DEPRECATION")
+            startActivityForResult(SesionActivity.intent(this@MainActivity, sitio), SESION)
+        }
+
+        @JavascriptInterface
         fun abrir(id: String, n: Int) = runOnUiThread {
             val uri = Motor.archivo(id, n) ?: return@runOnUiThread
             try {
@@ -137,6 +144,11 @@ class MainActivity : Activity() {
         }
     }
 
+    @Deprecated("Suficiente para una sola pantalla")
+    override fun onActivityResult(peticion: Int, resultado: Int, datos: Intent?) {
+        if (peticion == SESION) web.evaluateJavascript("sesionLista(${resultado == RESULT_OK})", null)
+    }
+
     private fun pedirPermisoAvisos() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -144,6 +156,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val SESION = 2
         private const val ORIGEN = "https://atomicdownload.invalid"
     }
 }

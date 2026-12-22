@@ -20,6 +20,8 @@ Necesitas Python 3.10 o más nuevo. La primera vez tarda un poco porque instala 
 Se abre en http://localhost:8765 y los vídeos van a `Descargas/Atomic Download`
 (se cambia con la variable de entorno `ATOMIC_DOWNLOAD_CARPETA`).
 
+El historial se guarda en `.atomic-download`, en tu carpeta de usuario.
+
 **Desde el móvil:** arranca con `--wifi` y abre en el móvil la dirección que sale en la terminal.
 Úsalo solo en una wifi de confianza: cualquiera en la misma red puede entrar.
 
@@ -30,7 +32,8 @@ App nativa: baja los vídeos en el propio móvil, sin ordenador. Android 10 o m�
 - En cualquier app: **Compartir → Atomic Download** y elige calidad.
 - Se guardan en `Descargas/Atomic Download`. Las descargas siguen aunque cambies de app.
 - yt-dlp se actualiza solo una vez al día, al abrir la app.
-- Aquí no se puede usar la sesión del navegador: lo que pida iniciar sesión, desde el ordenador.
+- Si un vídeo pide iniciar sesión, la app te abre la web para entrar en tu cuenta. La sesión se queda en el móvil
+  y se cierra desde «Mis cuentas». Con YouTube no se puede: Google no permite entrar desde dentro de otras apps.
 
 Para compilarla (JDK 17 o más nuevo y SDK de Android):
 

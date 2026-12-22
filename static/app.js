@@ -12,7 +12,7 @@ async function api(ruta, metodo = 'GET', cuerpo) {
       pendientes.set(++turno, ok);
       nativo.pedir(turno, ruta, metodo, cuerpo ? JSON.stringify(cuerpo) : null);
     });
-    if (r.error) throw Error(r.error);
+    if (r.error) throw Object.assign(Error(r.error), { sesion: r.sesion });
     return r.datos;
   }
   let res;
@@ -24,7 +24,42 @@ async function api(ruta, metodo = 'GET', cuerpo) {
   if (!res.ok) throw Error(datos?.error || 'Algo ha fallado.');
   return datos;
 }
-function avisar(texto) { $('aviso').firstElementChild.textContent = texto || ''; $('aviso').hidden = !texto; }
+// sesion: la web donde hay que entrar (solo Android). despues: qué hacer una vez dentro
+function avisar(texto, sesion, despues) {
+  $('aviso').firstElementChild.textContent = texto || '';
+  $('aviso').hidden = !texto;
+  $('entrar').hidden = !sesion;
+  $('entrar').textContent = `Entrar en ${sesion}`;
+  $('entrar').onclick = () => entrar(sesion, despues);
+}
+
+// ---- cuentas (solo Android) ----
+let alEntrar = null;
+function entrar(sitio, despues) { alEntrar = despues; nativo.iniciarSesion(sitio); }
+function sesionLista(hecho) {   // la llama Kotlin al cerrar la ventana de la web
+  const seguir = alEntrar;
+  alEntrar = null;
+  pintarCuentas();
+  if (hecho) seguir?.();
+}
+async function pintarCuentas() {
+  const abiertas = await api('/api/sesiones');
+  const sitios = [...new Set(['instagram.com', 'x.com', 'tiktok.com', 'facebook.com', ...abiertas])];
+  $('cuentas').querySelector('div').replaceChildren(...sitios.map(sitio => {
+    const fila = document.createElement('div'), b = document.createElement('button'), dentro = abiertas.includes(sitio);
+    fila.className = 'cuenta';
+    b.type = 'button';
+    b.className = 'accion';
+    b.textContent = dentro ? 'Cerrar sesión' : 'Entrar';
+    b.setAttribute('aria-label', `${b.textContent}: ${sitio}`);
+    b.onclick = async () => {
+      if (!dentro) return entrar(sitio);
+      try { await api('/api/sesiones/' + sitio, 'DELETE'); await pintarCuentas(); } catch (e) { avisar(e.message); }
+    };
+    fila.append(sitio, b);
+    return fila;
+  }));
+}
 
 function duracion(s) {
   if (s == null) return '';
@@ -42,7 +77,7 @@ $('buscar').addEventListener('submit', async ev => {
   try {
     video = { ...await api('/api/info', 'POST', { url: $('url').value, navegador }), navegador };
     mostrar();
-  } catch (e) { avisar(e.message); }
+  } catch (e) { avisar(e.message, e.sesion, () => $('buscar').requestSubmit()); }
   b.disabled = false; b.textContent = 'Buscar';
 });
 // pegar un enlace = buscar directamente
@@ -152,6 +187,21 @@ function actualizar(e, t) {
     a.textContent = t.archivos.length > 1 ? `${i + 1}` : local || nativo ? 'Ver ▶' : 'Guardar aquí ↓';
     return a;
   });
+  if (t.estado === 'error') {
+    const boton = (texto, alPulsar) => {
+      const r = document.createElement('button');
+      Object.assign(r, { type: 'button', className: 'accion', textContent: texto, onclick: alPulsar });
+      acciones.push(r);
+    };
+    const otraVez = async () => {
+      try {
+        await api(`/api/trabajos/${t.id}/reintentar`, 'POST', { navegador: $('navegador').value });
+        await refrescar();
+      } catch (err) { avisar(err.message); }
+    };
+    if (t.sesion) boton('Entrar', () => entrar(t.sesion, otraVez));
+    boton('Reintentar', otraVez);
+  }
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'accion';
@@ -182,6 +232,8 @@ async function refrescar() {
 api('/api/config').then(c => {
   local = c.local;
   $('sesion').hidden = !local;
+  $('cuentas').hidden = !nativo;
+  if (nativo) pintarCuentas();
   $('carpeta').firstElementChild.textContent = 'Se guarda en ' + c.carpeta;
   $('carpeta').hidden = false;
 }).catch(e => avisar(e.message)).then(refrescar);

@@ -40,6 +40,13 @@ summary::-webkit-details-marker { display: none; }
 details label { display: inline-block; background: var(--n); padding: 3px 10px; margin-top: 10px; }
 select { height: 36px; padding: 0 10px; }
 #aviso { margin: 20px 0 0; }
+#entrar { display: block; margin-top: 10px; }
+#cuentas { margin-top: 20px; }
+#cuentas p { margin: 10px 0; }
+#cuentas > div { display: flex; flex-direction: column; }
+.cuenta { display: flex; justify-content: space-between; align-items: center; background: var(--n);
+  border: 1px solid var(--b); margin-bottom: -1px; padding-left: 14px; }
+.cuenta .accion { border-width: 0 0 0 1px; margin: 0; min-width: 132px; }
 #aviso span { background: var(--b); color: var(--n); overflow-wrap: anywhere; }
 
 /* ---- vídeo encontrado ---- */
@@ -77,7 +84,7 @@ legend { font-size: 13px; margin-bottom: 8px; }
 .pct { margin: auto 0 0; font-size: 56px; font-weight: 700; line-height: 1.1; letter-spacing: -.04em; background: var(--b); color: var(--n); padding: 0 8px; }
 .estado { margin: auto 0 8px; font-size: 13px; line-height: 1.7; max-height: 5.1em; overflow: hidden; overflow-wrap: anywhere; }
 .pct:not([hidden]) + .estado { margin-top: 0; }
-.acciones { display: flex; flex-wrap: wrap; max-width: 100%; max-height: 74px; overflow-y: auto; }
+.acciones { display: flex; flex-wrap: wrap; padding-right: 1px; max-width: 100%; max-height: 74px; overflow-y: auto; }
 .accion { font-size: 13px; line-height: 1; padding: 11px 14px; margin-right: -1px; }
 .accion:hover, a.accion { background: var(--b); color: var(--n); }
 a.accion:hover { background: var(--n); color: var(--b); }

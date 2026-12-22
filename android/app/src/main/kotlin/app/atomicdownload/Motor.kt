@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.AtomicFile
 import android.util.Log
 import android.webkit.MimeTypeMap
 import com.yausername.ffmpeg.FFmpeg
@@ -20,18 +21,20 @@ import kotlin.concurrent.read
 import kotlin.concurrent.thread
 import kotlin.concurrent.write
 
-class ErrorUsuario(mensaje: String) : Exception(mensaje)
+/** sesion: web en la que hay que entrar para que funcione, si es el caso. */
+class ErrorUsuario(mensaje: String, val sesion: String? = null) : Exception(mensaje)
 
 class Trabajo(
     val url: String, val calidad: String, val titulo: String, val miniatura: String?, val lista: Boolean,
+    val id: String = UUID.randomUUID().toString().replace("-", ""),
 ) {
-    val id: String = UUID.randomUUID().toString().replace("-", "")
     @Volatile var estado = "en cola"
     @Volatile var fase: String? = null
     @Volatile var porcentaje: Double? = null
     @Volatile var velocidad: Double? = null
     @Volatile var restante: Double? = null
     @Volatile var error: String? = null
+    @Volatile var sesion: String? = null
     @Volatile var cancelado = false
     @Volatile var archivos: List<Pair<String, Uri>> = emptyList()
 
@@ -45,7 +48,30 @@ class Trabajo(
         .put("velocidad", velocidad ?: JSONObject.NULL)
         .put("restante", restante ?: JSONObject.NULL)
         .put("error", error ?: JSONObject.NULL)
+        .put("sesion", sesion ?: JSONObject.NULL)
         .put("archivos", JSONArray(archivos.map { it.first }))
+
+    fun paraGuardar() = json().put("url", url).put("lista", lista)
+        .put("uris", JSONArray(archivos.map { it.second.toString() }))
+
+    companion object {
+        fun leer(o: JSONObject): Trabajo {
+            fun texto(k: String) = if (o.isNull(k)) null else o.getString(k)
+            val nombres = o.getJSONArray("archivos")
+            val uris = o.getJSONArray("uris")
+            return Trabajo(o.getString("url"), o.getString("calidad"), o.getString("titulo"),
+                texto("miniatura"), o.getBoolean("lista"), o.getString("id")).apply {
+                estado = o.getString("estado")
+                error = texto("error")
+                sesion = texto("sesion")
+                archivos = (0 until uris.length()).map { nombres.getString(it) to Uri.parse(uris.getString(it)) }
+                if (activo) {
+                    estado = "error"
+                    error = "Se cortó al cerrarse la app."
+                }
+            }
+        }
+    }
 }
 
 /** Lo mismo que app.py, pero con el yt-dlp que va dentro del APK. */
@@ -53,6 +79,7 @@ object Motor {
     private const val TAG = "Atomic Download"
     const val CARPETA = "Download/Atomic Download"
     private const val MAX_LISTA = 50
+    private const val MAX_HISTORIAL = 200
     private val CALIDADES_LISTA = listOf(2160, 1440, 1080, 720, 480, 360)
     private const val PROGRESO = "download:@P|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|" +
         "%(progress.total_bytes_estimate)s|%(progress.fragment_index)s|%(progress.fragment_count)s|" +
@@ -67,6 +94,7 @@ object Motor {
 
     fun preparar(contexto: Context) {
         ctx = contexto.applicationContext
+        cargar()
         val listo = java.util.concurrent.CountDownLatch(1)
         thread(name = "preparar") {
             cerrojo.write {
@@ -75,6 +103,8 @@ object Motor {
                     YoutubeDL.init(ctx)
                     FFmpeg.init(ctx)
                     temporal().deleteRecursively()  // restos de una vez anterior
+                    Sesiones.limpiar(ctx)
+                    quitarBorrados()
                 } catch (e: Exception) {
                     Log.e(TAG, "no arranca", e)
                     fallo = "No he podido preparar la app: ${e.message}"
@@ -110,6 +140,48 @@ object Motor {
 
     private fun temporal() = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "tmp")
 
+    // ---------- historial ----------
+
+    private val historial get() = AtomicFile(File(ctx.filesDir, "historial.json"))
+
+    private fun guardar() = synchronized(trabajos) {
+        val lista = JSONArray(trabajos.values.toList().takeLast(MAX_HISTORIAL).map { it.paraGuardar() })
+        val f = historial
+        var salida: java.io.FileOutputStream? = null
+        try {
+            salida = f.startWrite()
+            salida.write(lista.toString().toByteArray())
+            f.finishWrite(salida)
+        } catch (e: java.io.IOException) {
+            Log.w(TAG, "no guardo el historial", e)
+            f.failWrite(salida)
+        }
+    }
+
+    private fun cargar() = synchronized(trabajos) {
+        try {
+            JSONArray(String(historial.readFully())).objetos().map(Trabajo::leer).forEach { trabajos[it.id] = it }
+        } catch (_: java.io.FileNotFoundException) {
+        } catch (e: Exception) {
+            Log.w(TAG, "historial ilegible", e)
+        }
+    }
+
+    /** Fuera del muro lo que hayas borrado desde la galería. */
+    private fun quitarBorrados() {
+        val listos = synchronized(trabajos) { trabajos.values.filter { it.estado == "listo" } }
+        val idos = listos.filter { t -> t.archivos.none { existe(it.second) } }
+        if (idos.isEmpty()) return
+        synchronized(trabajos) { idos.forEach { trabajos.remove(it.id) } }
+        guardar()
+    }
+
+    private fun existe(uri: Uri) = try {
+        ctx.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+    } catch (e: Exception) {
+        false
+    }
+
     // ---------- API para la interfaz ----------
 
     fun atender(ruta: String, metodo: String, cuerpo: String?): Any? {
@@ -120,6 +192,9 @@ object Motor {
             ruta == "/api/trabajos" && metodo == "GET" ->
                 synchronized(trabajos) { JSONArray(trabajos.values.map { it.json() }) }
             ruta == "/api/trabajos" -> crear(datos).json()
+            ruta.endsWith("/reintentar") -> reintentar(ruta.split('/')[3]).json()
+            ruta == "/api/sesiones" -> JSONArray(Sesiones.lista(ctx))
+            ruta.startsWith("/api/sesiones/") -> { Sesiones.cerrar(ctx, ruta.substringAfterLast('/')); null }
             ruta.startsWith("/api/trabajos/") && metodo == "DELETE" -> { quitar(ruta.substringAfterLast('/')); null }
             else -> throw ErrorUsuario("Petición incorrecta.")
         }
@@ -145,16 +220,27 @@ object Motor {
             .addOption("--no-warnings")
     }
 
+    /** Ejecuta yt-dlp con tus sesiones abiertas, sin dejar las cookies sueltas después. */
+    private fun ejecutar(p: YoutubeDLRequest, id: String? = null, linea: ((Float, Long, String) -> Unit)? = null): String {
+        val cookies = Sesiones.archivo(ctx)
+        try {
+            cookies?.let { p.addOption("--cookies", it.absolutePath) }
+            return YoutubeDL.execute(p, id, linea).out
+        } finally {
+            cookies?.delete()
+        }
+    }
+
     private fun analizar(url: String): JSONObject {
         val info = try {
             val salida = cerrojo.read {
-                YoutubeDL.execute(peticion(url).addOption("--flat-playlist").addOption("--dump-single-json")).out
+                ejecutar(peticion(url).addOption("--flat-playlist").addOption("--dump-single-json"))
             }
             JSONObject(salida.lineSequence().first { it.startsWith("{") })
         } catch (e: ErrorUsuario) {
             throw e
         } catch (e: Exception) {
-            throw ErrorUsuario(mensajeError(e))
+            throw explicar(e, url)
         }
         fun texto(o: JSONObject, vararg claves: String) =
             claves.firstNotNullOfOrNull { k -> if (o.isNull(k)) null else o.optString(k).ifEmpty { null } }
@@ -196,8 +282,26 @@ object Motor {
                 datos.optString("miniatura").takeIf { it.startsWith("http") }, datos.optBoolean("lista"))
                 .also { trabajos[it.id] = it }
         }
+        lanzar(t)
+        return t
+    }
+
+    private fun lanzar(t: Trabajo) {
+        guardar()
         ServicioDescargas.arrancar(ctx)
         pool.execute { descargar(t) }
+    }
+
+    private fun reintentar(id: String): Trabajo {
+        val t = synchronized(trabajos) {
+            val t = trabajos[id] ?: throw ErrorUsuario("Esa descarga ya no está.")
+            if (t.estado != "error") return t  // doble toque
+            t.apply {
+                estado = "en cola"
+                error = null; sesion = null; fase = null; porcentaje = null; velocidad = null; restante = null
+            }
+        }
+        lanzar(t)
         return t
     }
 
@@ -206,11 +310,12 @@ object Motor {
         val t = synchronized(trabajos) { trabajos.remove(id) } ?: return
         t.cancelado = true
         YoutubeDL.destroyProcessById(id)
+        guardar()
     }
 
     private fun descargar(t: Trabajo) {
         if (t.cancelado) return
-        val dir = File(temporal(), t.id)
+        val dir = File(temporal(), UUID.randomUUID().toString())
         try {
             t.estado = "preparando"
             cerrojo.read {
@@ -235,7 +340,7 @@ object Motor {
                         .addOption("--merge-output-format", "mp4/mkv")
                 }
                 try {
-                    YoutubeDL.execute(p, t.id) { _, _, linea -> progreso(t, linea) }
+                    ejecutar(p, t.id) { _, _, linea -> progreso(t, linea) }
                 } catch (e: Exception) {
                     // en una lista puede fallar alguno: nos quedamos con los que sí han bajado
                     if (t.cancelado || !t.lista || terminados(dir).isEmpty()) throw e
@@ -250,11 +355,14 @@ object Motor {
         } catch (e: Exception) {
             if (!t.cancelado) {
                 Log.w(TAG, "falla ${t.id}", e)
-                t.error = mensajeError(e)
+                val x = explicar(e, t.url)
+                t.error = x.message
+                t.sesion = x.sesion
                 t.estado = "error"
             }
         } finally {
             dir.deleteRecursively()
+            guardar()
         }
     }
 
@@ -308,20 +416,28 @@ object Motor {
         return uri
     }
 
-    private fun mensajeError(e: Exception): String {
-        if (e is ErrorUsuario) return e.message!!
+    private fun explicar(e: Exception, url: String): ErrorUsuario {
+        if (e is ErrorUsuario) return e
         val texto = (e.message ?: "").lineSequence().lastOrNull { it.startsWith("ERROR:") }
             ?.removePrefix("ERROR:")?.trim() ?: (e.message ?: "").trim()
         val t = texto.lowercase()
-        val sesion = "La web pide iniciar sesión, y eso solo lo puede hacer la versión de ordenador."
-        return when {
+        if (listOf("sign in", "log in", "login", "logged-in", "authentication", "--cookies").any { it in t } && "drm" !in t) {
+            val sitio = Sesiones.sitioDe(url)
+            return when (sitio) {
+                // Google no deja entrar desde dentro de otras apps
+                "youtube.com" -> ErrorUsuario("YouTube pide iniciar sesión para este vídeo. Prueba más tarde o desde el ordenador.")
+                null -> ErrorUsuario("La web pide iniciar sesión.")
+                in Sesiones.lista(ctx) -> ErrorUsuario("Tu cuenta de $sitio no puede ver este vídeo, o la sesión ha caducado.", sitio)
+                else -> ErrorUsuario("Para este vídeo hay que iniciar sesión.", sitio)
+            }
+        }
+        return ErrorUsuario(when {
             "drm" in t -> "Este vídeo tiene protección DRM y no se puede descargar."
             "unsupported url" in t -> "No encuentro ningún vídeo en ese enlace."
-            "sign in" in t || "log in" in t || "login" in t -> sesion
             "private" in t -> "El vídeo es privado."
             "no space left" in t || "enospc" in t -> "No queda espacio en el móvil."
             "unable to resolve" in t || "failed to resolve" in t || "no address associated" in t -> "No hay conexión a internet."
             else -> texto.take(300).ifEmpty { "Algo ha fallado." }
-        }
+        })
     }
 }

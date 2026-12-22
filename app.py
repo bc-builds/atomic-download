@@ -1,6 +1,7 @@
 """Atomic Download: descargador de vídeos personal (interfaz web local sobre yt-dlp)."""
 import argparse
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -19,6 +20,9 @@ from flask import Flask, abort, jsonify, request, send_file
 from yt_dlp.utils import DownloadCancelled
 
 CARPETA = Path(os.environ.get("ATOMIC_DOWNLOAD_CARPETA", Path.home() / "Downloads" / "Atomic Download"))
+HISTORIAL = Path(os.environ.get("ATOMIC_DOWNLOAD_HISTORIAL", Path.home() / ".atomic-download" / "historial.json"))
+MAX_HISTORIAL = 200
+ACTIVOS = ("en cola", "preparando", "bajando", "procesando")
 NAVEGADORES = {"chrome", "firefox", "edge", "brave", "safari", "opera", "vivaldi", "chromium"}
 CALIDADES_LISTA = [2160, 1440, 1080, 720, 480, 360]
 MAX_LISTA = 50
@@ -26,11 +30,48 @@ MAX_LISTA = 50
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 pool = ThreadPoolExecutor(max_workers=3)
 trabajos: dict[str, dict] = {}
-cerrojo = threading.Lock()
+cerrojo = threading.RLock()
+cerrando = threading.Event()
 
 
 class ErrorUsuario(Exception):
     pass
+
+
+# ---------- historial ----------
+
+def guardar():
+    """Deja el muro en disco. Se escribe aparte y se cambia de golpe, para no dejarlo a medias."""
+    with cerrojo:
+        if cerrando.is_set():
+            return
+        lista = [{k: v for k, v in t.items() if k != "cancelar"} for t in trabajos.values()]
+        try:
+            HISTORIAL.parent.mkdir(parents=True, exist_ok=True)
+            tmp = HISTORIAL.with_suffix(".tmp")
+            tmp.write_text(json.dumps(lista[-MAX_HISTORIAL:], ensure_ascii=False), encoding="utf-8")
+            tmp.replace(HISTORIAL)
+        except OSError as e:
+            print(f"No he podido guardar el historial: {e}", file=sys.stderr)
+
+
+def cargar():
+    try:
+        lista = json.loads(HISTORIAL.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as e:
+        print(f"No he podido leer el historial: {e}", file=sys.stderr)
+        return
+    for t in lista:
+        t["cancelar"] = False
+        if t["estado"] in ACTIVOS:
+            t.update(estado="error", error="Se cortó al cerrar la app.")
+        elif t["estado"] == "listo":
+            t["archivos"] = [a for a in t["archivos"] if os.path.isfile(a)]
+            if not t["archivos"]:
+                continue  # lo has borrado o movido: fuera del muro
+        trabajos[t["id"]] = t
 
 
 # ---------- yt-dlp ----------
@@ -61,6 +102,8 @@ def mensaje_error(e):
         ("drm", "Este vídeo tiene protección DRM y no se puede descargar."),
         ("unsupported url", "No encuentro ningún vídeo en ese enlace."),
         ("could not find", "No he podido leer la sesión de ese navegador."),
+        ("--cookies", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
+        ("authentication", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
         ("sign in", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
         ("log in", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
         ("login", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
@@ -130,12 +173,13 @@ def descargar(trabajo):
             trabajo.update(estado="procesando")
 
     if trabajo["cancelar"]:
-        trabajo["estado"] = "cancelado"
         return
+    # Lo que está a medias va a su propia carpeta: al cancelar o fallar se borra entera.
+    temporal = CARPETA / f".tmp-{uuid.uuid4().hex}"
 
     opts = {
         **opciones_base(trabajo["navegador"]),
-        "paths": {"home": str(CARPETA)},
+        "paths": {"home": str(CARPETA), "temp": str(temporal)},
         "outtmpl": "%(title).150B [%(id).40B]%(height& {}p|)s.%(ext)s",
         "windowsfilenames": True,
         "progress_hooks": [progreso],
@@ -168,9 +212,12 @@ def descargar(trabajo):
             raise ErrorUsuario("No se ha podido descargar nada de ese enlace.")
         trabajo.update(archivos=archivos, porcentaje=100, estado="listo")
     except DownloadCancelled:
-        trabajo["estado"] = "cancelado"
+        pass  # ya no está en el muro
     except Exception as e:  # yt-dlp puede lanzar casi cualquier cosa
         trabajo.update(estado="error", error=mensaje_error(e))
+    finally:
+        shutil.rmtree(temporal, ignore_errors=True)
+        guardar()
 
 
 # ---------- API ----------
@@ -258,7 +305,7 @@ def crear():
     with cerrojo:
         for t in trabajos.values():  # la misma descarga ya en marcha: no duplicar
             if (t["url"], t["calidad"]) == (url, calidad) and not t["cancelar"] \
-                    and t["estado"] in ("en cola", "preparando", "bajando", "procesando"):
+                    and t["estado"] in ACTIVOS:
                 return jsonify(publico(t))
         t = {
             "id": uuid.uuid4().hex, "url": url, "calidad": calidad, "navegador": navegador,
@@ -269,8 +316,28 @@ def crear():
             "restante": None, "error": None, "archivos": [], "cancelar": False,
         }
         trabajos[t["id"]] = t
+        guardar()
     pool.submit(descargar, t)
     return jsonify(publico(t)), 201
+
+
+@app.post("/api/trabajos/<id>/reintentar")
+def reintentar(id):
+    datos = request.get_json()
+    navegador = (datos.get("navegador") if isinstance(datos, dict) else None) or None
+    if navegador and (navegador not in NAVEGADORES or not es_local()):
+        raise ErrorUsuario("La sesión del navegador solo se puede usar desde el propio ordenador.")
+    with cerrojo:
+        t = trabajos.get(id)
+        if not t:
+            abort(404)
+        if t["estado"] != "error":  # doble clic
+            return jsonify(publico(t))
+        t.update(estado="en cola", error=None, fase=None, porcentaje=None, velocidad=None, restante=None,
+                 navegador=navegador or t["navegador"])
+        guardar()
+    pool.submit(descargar, t)
+    return jsonify(publico(t))
 
 
 @app.delete("/api/trabajos/<id>")
@@ -280,6 +347,7 @@ def quitar(id):
         t = trabajos.pop(id, None)
     if t:
         t["cancelar"] = True
+        guardar()
     return "", 204
 
 
@@ -307,7 +375,12 @@ def main():
     p.add_argument("--sin-navegador", action="store_true", help="no abrir el navegador al arrancar")
     a = p.parse_args()
 
-    from waitress import serve
+    from waitress import create_server
+    # Primero coger el puerto: si la app ya está abierta, falla aquí sin tocarle nada a la otra
+    servidor = create_server(app, host="0.0.0.0" if a.wifi else "127.0.0.1", port=a.puerto, threads=12)
+    for resto in CARPETA.glob(".tmp-*"):
+        shutil.rmtree(resto, ignore_errors=True)
+    cargar()
     url = f"http://localhost:{a.puerto}"
     print(f"\n  Atomic Download en {url}")
     if a.wifi:
@@ -315,7 +388,14 @@ def main():
     print(f"  Los vídeos van a {CARPETA}\n  Ctrl+C para cerrar\n", flush=True)
     if not a.sin_navegador:
         threading.Timer(1, webbrowser.open, [url]).start()
-    serve(app, host="0.0.0.0" if a.wifi else "127.0.0.1", port=a.puerto, threads=12)
+    try:
+        servidor.run()
+    finally:
+        guardar()  # lo que esté a medias saldrá como cortado, listo para reintentar
+        cerrando.set()
+        for t in list(trabajos.values()):
+            t["cancelar"] = True
+        pool.shutdown(cancel_futures=True)
 
 
 if __name__ == "__main__":
