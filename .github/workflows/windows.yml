@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 1.6.${{ github.run_number }}
+  VERSION: 1.7.${{ github.run_number }}
 
 jobs:
   instalador:

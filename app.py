@@ -22,7 +22,7 @@ from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegThumbnailsConvertorPP
 from yt_dlp.utils import DownloadCancelled, PostProcessingError
 
 sys.path.append(str(Path(__file__).resolve().parent / "complementos"))
-from yt_dlp_plugins.postprocessor.compatible import CompatiblePP  # noqa: E402
+from yt_dlp_plugins.postprocessor.compatible import MAX_LIMITE, CompatiblePP  # noqa: E402
 
 CARPETA = Path(os.environ.get("ATOMIC_DOWNLOAD_CARPETA", Path.home() / "Downloads" / "Atomic Download"))
 HISTORIAL = Path(os.environ.get("ATOMIC_DOWNLOAD_HISTORIAL", Path.home() / ".atomic-download" / "historial.json"))
@@ -33,6 +33,7 @@ CALIDADES_LISTA = [2160, 1440, 1080, 720, 480, 360]
 MAX_LISTA = 50
 MAX_RAPIDA = 10
 MAX_ENLACES = 50
+LIMITE_DISCORD = 9_500_000  # deja 10 MB en las cuentas gratis
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 pool = ThreadPoolExecutor(max_workers=3)
@@ -104,7 +105,7 @@ def opciones_base(navegador=None):
 
 
 def mensaje_error(e):
-    texto = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).removeprefix("ERROR: ").strip()
+    texto = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).removeprefix("ERROR: ").removeprefix("Postprocessing: ").strip()
     t = texto.lower()
     pistas = [
         ("drm", "Este vídeo tiene protección DRM y no se puede descargar."),
@@ -182,6 +183,8 @@ def identificar(trabajo):
     trabajo.update(titulo=info["titulo"][:300], miniatura=info["miniatura"], cantidad=info["cantidad"])
     if info["cantidad"] > MAX_RAPIDA:
         raise ErrorUsuario(f"Es una lista de {info['cantidad']} vídeos. Pega solo ese enlace para bajarla entera.")
+    if trabajo["calidad"] == "discord" and (info["duracion"] or 0) > MAX_LIMITE:  # mejor saberlo antes de bajarlo
+        raise ErrorUsuario(f"Dura demasiado para Discord: como mucho {MAX_LIMITE // 60} minutos.")
 
 
 def descargar(trabajo):
@@ -251,7 +254,9 @@ def descargar(trabajo):
         opts["writethumbnail"] = True
     else:
         # A igual resolución, H.264/AAC: se reproduce en cualquier aparato.
-        res = "res" if calidad == "max" else f"res:{calidad}"
+        res = {"max": "res", "discord": "res:720"}.get(calidad, f"res:{calidad}")
+        if calidad == "discord":  # otro nombre, para no pisar el vídeo normal
+            opts["outtmpl"] = "%(title).150B [%(id).40B] Discord.%(ext)s"
         opts["format"] = "bv*+ba/b"
         opts["format_sort"] = [res, "fps", "vcodec:h264", "acodec:aac"]
         opts["merge_output_format"] = "mp4/mkv"
@@ -263,7 +268,7 @@ def descargar(trabajo):
             if calidad == "audio":
                 ydl.add_post_processor(Caratula(ydl))
             else:
-                ydl.add_post_processor(CompatiblePP(ydl, conversion))
+                ydl.add_post_processor(CompatiblePP(ydl, conversion, LIMITE_DISCORD if calidad == "discord" else 0))
             info = ydl.extract_info(trabajo["url"], download=True) or {}
         entradas = info["entries"] if "entries" in info else [info]
         archivos = [r["filepath"] for e in entradas if e
@@ -328,7 +333,7 @@ def leer_navegador(datos):
 
 def leer_calidad(datos):
     calidad = str(datos.get("calidad") or "max")
-    if calidad not in ("max", "audio") and not re.fullmatch(r"\d{2,4}", calidad):
+    if calidad not in ("max", "audio", "discord") and not re.fullmatch(r"\d{2,4}", calidad):
         raise ErrorUsuario("Calidad no válida.")
     return calidad
 

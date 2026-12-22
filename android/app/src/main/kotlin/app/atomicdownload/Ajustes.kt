@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 
 object Ajustes {
-    private val RAPIDAS = setOf("", "max", "1080", "720", "480", "audio")
+    private val RAPIDAS = setOf("", "max", "1080", "720", "480", "discord", "audio")
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
 
     /** Calidad con la que se baja al compartir; vacío = abrir la app y preguntar. */

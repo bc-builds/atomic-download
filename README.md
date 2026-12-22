@@ -16,6 +16,8 @@ artista y carátula.
 Los vídeos quedan en MP4 con H.264 y AAC, para que Discord, WhatsApp y demás los enseñen con reproductor; si la web los da
 en otro formato se convierten solos (`complementos/`). Por encima de 1080p se deja el códec original.
 
+«Para Discord» ajusta además el vídeo para que pese menos de 10 MB, el límite de las cuentas gratis (hasta 8 minutos).
+
 ## Ordenador
 
 **Windows:** descarga `Atomic-Download-Instalador-….exe` de la última versión «para Windows» en

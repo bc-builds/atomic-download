@@ -88,6 +88,8 @@ object Motor {
     private const val MAX_HISTORIAL = 200
     private const val MAX_RAPIDA = 10
     private const val MAX_ENLACES = 50
+    private const val LIMITE_DISCORD = 9_500_000  // deja 10 MB en las cuentas gratis
+    private const val MAX_DISCORD = 8 * 60
     private val CALIDADES_LISTA = listOf(2160, 1440, 1080, 720, 480, 360)
     private const val PROGRESO = "download:@P|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|" +
         "%(progress.total_bytes_estimate)s|%(progress.fragment_index)s|%(progress.fragment_count)s|" +
@@ -340,7 +342,7 @@ object Motor {
 
     private fun leerCalidad(datos: JSONObject): String {
         val calidad = datos.optString("calidad", "max")
-        if (calidad != "max" && calidad != "audio" && !Regex("\\d{2,4}").matches(calidad))
+        if (calidad !in setOf("max", "audio", "discord") && !Regex("\\d{2,4}").matches(calidad))
             throw ErrorUsuario("Calidad no válida.")
         return calidad
     }
@@ -374,6 +376,8 @@ object Motor {
         t.miniatura = info.optString("miniatura").takeIf { it.startsWith("http") }
         if (n > MAX_RAPIDA) throw ErrorUsuario("Es una lista de $n vídeos. Pega solo ese enlace en la app para bajarla entera.")
         t.lista = n > 1
+        if (t.calidad == "discord" && info.optDouble("duracion", 0.0) > MAX_DISCORD)  // mejor saberlo antes de bajarlo
+            throw ErrorUsuario("Dura demasiado para Discord: como mucho ${MAX_DISCORD / 60} minutos.")
     }
 
     private fun lanzar(t: Trabajo) {
@@ -452,7 +456,7 @@ object Motor {
             dir.mkdirs()
             val p = peticion(t.url)
                 .addOption("--paths", dir.absolutePath)
-                .addOption("--output", "%(title).150B [%(id).40B]%(height& {}p|)s.%(ext)s")
+                .addOption("--output", "%(title).150B [%(id).40B]" + (if (t.calidad == "discord") " Discord" else "%(height& {}p|)s") + ".%(ext)s")
                 .addOption("--windows-filenames")
                 .addOption("--no-mtime")
                 .addOption("--newline")
@@ -465,12 +469,13 @@ object Motor {
                     // título, artista y carátula dentro del MP3
                     .addOption("--embed-metadata").addOption("--embed-thumbnail").addOption("--convert-thumbnails", "jpg")
             } else {
-                val res = if (t.calidad == "max") "res" else "res:${t.calidad}"
+                val discord = t.calidad == "discord"
+                val res = when { t.calidad == "max" -> "res"; discord -> "res:720"; else -> "res:${t.calidad}" }
                 p.addOption("--format", "bv*+ba/b")
                     .addOption("--format-sort", "$res,fps,vcodec:h264,acodec:aac")
                     .addOption("--merge-output-format", "mp4/mkv")
                     // MP4 con H.264 y AAC, para que Discord y compañía lo enseñen con reproductor
-                    .addOption("--plugin-dirs", complementos().absolutePath).addOption("--use-postprocessor", "Compatible")
+                    .addOption("--plugin-dirs", complementos().absolutePath).addOption("--use-postprocessor", if (discord) "Compatible:limite=$LIMITE_DISCORD" else "Compatible")
             }
             try {
                 ejecutar(p, t.id) { _, _, linea -> progreso(t, linea) }
@@ -543,7 +548,7 @@ object Motor {
     private fun explicar(e: Exception, url: String): ErrorUsuario {
         if (e is ErrorUsuario) return e
         val texto = (e.message ?: "").lineSequence().lastOrNull { it.startsWith("ERROR:") }
-            ?.removePrefix("ERROR:")?.trim() ?: (e.message ?: "").trim()
+            ?.removePrefix("ERROR:")?.trim()?.removePrefix("Postprocessing: ") ?: (e.message ?: "").trim()
         val t = texto.lowercase()
         if (listOf("sign in", "log in", "login", "logged-in", "authentication", "--cookies").any { it in t } && "drm" !in t) {
             val sitio = Sesiones.sitioDe(url)

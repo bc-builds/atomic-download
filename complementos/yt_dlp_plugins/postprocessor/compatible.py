@@ -2,19 +2,23 @@
 
 Es lo que Discord, WhatsApp y compañía enseñan con reproductor; lo demás (H.265, VP9, MKV…) sale como un archivo suelto.
 Si ya está bien no toca nada, y si solo falla el sonido o el contenedor no vuelve a comprimir la imagen.
+Con «limite» (en bytes) además baja calidad y tamaño lo justo para no pasarse.
 """
 import os
 import re
 import subprocess
 
 from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
+from yt_dlp.utils import PostProcessingError
 
 MAX_CONVERTIR = 1080  # lado corto. Un 4K tardaría una eternidad: se deja con su códec
+MAX_LIMITE = 8 * 60    # segundos. Con más, en 10 MB no se vería nada
 
 
 class CompatiblePP(FFmpegPostProcessor):
-    def __init__(self, downloader=None, avisar=None):
+    def __init__(self, downloader=None, avisar=None, limite=0):
         super().__init__(downloader)
+        self.limite = int(limite)  # desde la línea de comandos llega como texto
         # avisar(porcentaje): la app del PC lo usa para pintar el avance y puede lanzar una excepción para cancelar
         self.avisar = avisar or (lambda p: self._downloader.to_stdout(f"@C|{p:.1f}"))
 
@@ -45,8 +49,11 @@ class CompatiblePP(FFmpegPostProcessor):
         video_bien = m["video"] == "h264" and m["normal"]
         audio_bien = m["audio"] in (None, "aac")
         base, ext = os.path.splitext(ruta)
-        if video_bien and audio_bien and ext.lower() == ".mp4":
+        cabe = not self.limite or os.path.getsize(ruta) <= self.limite
+        if video_bien and audio_bien and cabe and ext.lower() == ".mp4":
             return [], info
+        if self.limite:
+            return self.ajustar(ruta, base, m, info)
         copiar = video_bien or m["lado"] > MAX_CONVERTIR
         if copiar and audio_bien and ext.lower() == ".mp4":
             return [], info
@@ -68,6 +75,42 @@ class CompatiblePP(FFmpegPostProcessor):
             self.borrar(nuevo)
             self.report_warning("no se ha podido convertir; se queda como estaba")
             return [], info
+        os.replace(nuevo, final)
+        info.update(filepath=final, ext="mp4")
+        return [ruta] if ruta != final else [], info
+
+    def ajustar(self, ruta, base, m, info):
+        dura = m["dura"] or float(info.get("duration") or 0)
+        if not dura:
+            raise PostProcessingError("No sé cuánto dura este vídeo y no puedo ajustarlo para Discord. Elige otra calidad.")
+        if dura > MAX_LIMITE:
+            raise PostProcessingError(f"Dura demasiado para Discord: como mucho {MAX_LIMITE // 60} minutos.")
+        nuevo, final = f"{base}.temp.mp4", f"{base}.mp4"
+        total = self.limite * 8 / dura / 1000 * 0.97  # kbit/s para todo, menos lo que ocupa el contenedor
+        self.avisar(0)
+        try:
+            for _ in range(4):
+                sonido = 0 if not m["audio"] else 128 if total >= 900 else 96 if total >= 500 else 64 if total >= 250 else 40
+                video = min(8000, total - sonido)
+                lado = next(lado for minimo, lado in ((1500, 720), (700, 480), (250, 360), (0, 240)) if video >= minimo)
+                lado = min(lado, m["lado"] or lado) // 2 * 2
+                orden = ["-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "0", "-fpsmax", "30",
+                         "-vf", f"scale='if(gt(iw,ih),-2,{lado})':'if(gt(iw,ih),{lado},-2)'",
+                         # calidad normal, pero sin pasar nunca de lo que cabe
+                         "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-maxrate", f"{video:.0f}k",
+                         "-bufsize", f"{video * 2:.0f}k", "-pix_fmt", "yuv420p",
+                         "-c:a", "aac", "-b:a", f"{sonido or 128}k", "-ac", "2"]
+                if not self.convertir(ruta, nuevo, orden, dura):
+                    raise PostProcessingError("No he podido ajustar el vídeo para Discord. Elige otra calidad.")
+                pesa = os.path.getsize(nuevo)
+                if pesa <= self.limite:
+                    break
+                total *= self.limite / pesa * 0.95  # se ha pasado por poco: otra vez, más apretado
+            else:
+                raise PostProcessingError("No consigo que este vídeo quepa en Discord.")
+        except BaseException:
+            self.borrar(nuevo)
+            raise
         os.replace(nuevo, final)
         info.update(filepath=final, ext="mp4")
         return [ruta] if ruta != final else [], info

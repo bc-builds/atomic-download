@@ -1,6 +1,6 @@
 ; Instalador de Windows (Inno Setup). Lo compila .github/workflows/windows.yml
 #ifndef Version
-  #define Version "1.6"
+  #define Version "1.7"
 #endif
 
 [Setup]

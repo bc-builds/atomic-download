@@ -139,6 +139,7 @@ function peso(calidad) {
     for (const c of criterios) { const d = c(b) - c(a); if (d) return d; }
     return 0;
   })[0];
+  if (calidad === 'discord') return null;
   const res = calidad === 'max' ? video.calidades[0] : +calidad;
   const v = mejor(f.filter(x => x.video !== 'none' && x.res === res),
     x => x.fps ?? 0, x => /^(avc|h264)/.test(x.video ?? ''), x => x.tbr ?? 0);
@@ -156,7 +157,9 @@ function mostrar() {
   $('titulo').textContent = video.titulo;
   $('datos').textContent = [video.autor, duracion(video.duracion),
     video.cantidad > 1 && `${video.cantidad} vídeos (se bajan todos)`].filter(Boolean).join(' / ');
-  const opciones = [['max', 'Máxima'], ...video.calidades.map(c => [String(c), c + 'p']), ['audio', 'Solo audio (MP3)']];
+  const opciones = [['max', 'Máxima'], ...video.calidades.map(c => [String(c), c + 'p']), 
+    ['discord', 'Para Discord (10 MB)'], ['audio', 'Solo audio (MP3)']]
+    .filter(([v]) => v !== 'discord' || (video.cantidad === 1 && !(video.duracion > 480)));   // más largo no cabe
   // por encima de 1080p no hay H.264: Discord y compañía no siempre lo reproducen
   const porDefecto = video.calidades[0] > 1080 || video.varios ? String(video.calidades.find(c => c <= 1080) ?? 'max') : 'max';
   $('calidades').replaceChildren(...opciones.map(([valor, texto]) => {
@@ -193,9 +196,11 @@ function textoEstado(t) {
     return [`Bajando ${t.fase}`, t.velocidad && (t.velocidad < 1e6 ? `${Math.ceil(t.velocidad / 1e3)} KB/s` : `${(t.velocidad / 1e6).toFixed(1)} MB/s`),
       t.restante != null && `quedan ${duracion(t.restante)}`].filter(Boolean).join(' / ');
   }
-  if (t.estado === 'procesando' && t.fase === 'conversión') return 'Convirtiendo a MP4 para que se vea en todas partes';
+  if (t.estado === 'procesando' && t.fase === 'conversión') {
+    return t.calidad === 'discord' ? 'Ajustando para que quepa en Discord' : 'Convirtiendo a MP4 para que se vea en todas partes';
+  }
   return { 'en cola': 'En cola', esperando: 'Esperando al wifi', preparando: 'Preparando…', procesando: 'Montando archivo…',
-    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3' }[t.calidad] || t.calidad + 'p'), cancelado: 'Cancelado', error: t.error }[t.estado];
+    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', discord: 'para Discord' }[t.calidad] || t.calidad + 'p'), cancelado: 'Cancelado', error: t.error }[t.estado];
 }
 
 function casilla(t) {
