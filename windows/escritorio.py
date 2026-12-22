@@ -127,11 +127,13 @@ def ventana_propia(url):
     """Enseña la app en una ventana normal de Windows hasta que se cierre. False si aquí no se puede."""
     try:
         ancho, alto = (ctypes.windll.user32.GetSystemMetrics(n) for n in (0, 1))
+        w, h = min(1100, ancho - 40), min(860, alto - 80)
         import webview
         from webview.platforms import winforms
         if not winforms._is_chromium():
             raise RuntimeError("falta WebView2")
-        ventana = webview.create_window(TITULO, url, js_api=Puente(), width=min(1100, ancho - 40), height=min(860, alto - 80), min_size=(380, 480),
+        ventana = webview.create_window(TITULO, url, js_api=Puente(), width=w, height=h,
+                                        x=(ancho - w) // 2, y=max(0, (alto - 48 - h) // 2), min_size=(380, 480),
                                         background_color="#000000", text_select=True)
         ventana.events.shown += lambda: en_la_ventana(ventana, lambda: titulo_negro(ventana))
         ventana.events.loaded += lambda: en_la_ventana(ventana, lambda: clic_derecho(ventana))

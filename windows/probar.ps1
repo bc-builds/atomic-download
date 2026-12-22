@@ -2,7 +2,7 @@
 param([string]$Instalador)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type 'using System;using System.Runtime.InteropServices;public class V{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);}'
+Add-Type 'using System;using System.Runtime.InteropServices;public class V{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h, int[] r);}'
 New-Item -ItemType Directory -Force capturas | Out-Null
 function Captura($n) {
   $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -45,6 +45,10 @@ try {
   Esperar 'la app responde' 60 { Responde }
   Start-Sleep 3; Captura '4-app-a'; Start-Sleep 9; Captura '4-app-b'
   Esperar 'abre su propia ventana' 20 { Ventana }
+  $r = New-Object int[] 4; [V]::GetWindowRect((Ventana).MainWindowHandle, $r) | Out-Null
+  $s = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  Write-Host "ventana: $r / pantalla: $s"
+  if ($r[0] -lt -8 -or $r[1] -lt 0 -or $r[2] -gt $s.Right + 8 -or $r[3] -gt $s.Bottom + 8) { Captura 'fallo'; throw 'La ventana se sale de la pantalla' }
   if (Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*--app=*' }) { throw 'Ha abierto Edge' }
   $carpeta = (Invoke-RestMethod http://127.0.0.1:8765/api/config).carpeta
   $env:PYTHONUTF8 = 1
