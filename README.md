@@ -15,6 +15,12 @@ artista y carátula.
 
 ## Ordenador
 
+**Windows:** descarga `Atomic-Download-Instalador-….exe` de la última versión «para Windows» en
+[Releases](https://github.com/bc-builds/atomic-download/releases) y ábrelo. Lo lleva todo dentro. Lo compila y lo prueba
+GitHub (`.github/workflows/windows.yml`); las pantallas salen de `windows/arte/generar.js`.
+
+**A mano (Windows, Mac o Linux):**
+
 Necesitas Python 3.10 o más nuevo. La primera vez tarda un poco porque instala lo que falta (ffmpeg incluido).
 
 - **Windows:** doble clic en `iniciar.bat`

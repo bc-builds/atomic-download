@@ -2,7 +2,7 @@ name: Instalador de Windows
 
 on:
   push:
-    branches: [main, instalador]
+    branches: [main, instalador]  # en «instalador» se prueba sin publicar
     paths: ["app.py", "requirements.txt", "static/**", "windows/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
