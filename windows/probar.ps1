@@ -15,6 +15,8 @@ function Esperar($que, $s, [scriptblock]$c) {
   Captura "fallo"; throw "No ha pasado: $que"
 }
 function Responde { try { (Invoke-RestMethod http://127.0.0.1:8765/api/config -TimeoutSec 2).app -eq 'atomic-download' } catch { $false } }
+# por proceso: preguntarle por HTTP la mantendría despierta
+function Procesos { @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.ExecutablePath -like "$app\*" }).Count }
 function Asistente { Get-Process | Where-Object { $_.MainWindowTitle -like '*Atomic Download*' -and $_.ProcessName -like 'Atomic-Download-Instalador*' } | Select-Object -First 1 }
 function Intro { [V]::SetForegroundWindow((Asistente).MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 400; [Windows.Forms.SendKeys]::SendWait('{ENTER}') }
 
@@ -45,12 +47,12 @@ try {
   Start-Sleep 7; Captura '5-descargas'
 
   Start-Process "$app\python\pythonw.exe" "-I `"$app\escritorio.py`"" -Wait
-  $n = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.ExecutablePath -like "$app\*" }).Count
+  $n = Procesos
   if ($n -ne 1) { throw "Al abrirla dos veces hay $n copias" }
   Write-Host 'ok: abrirla dos veces no la duplica'
 
   Get-Process msedge | Where-Object MainWindowHandle -ne 0 | ForEach-Object { $_.CloseMainWindow() | Out-Null; Start-Sleep 1; $_.Refresh(); if (-not $_.HasExited) { $_.CloseMainWindow() | Out-Null } }
-  Esperar 'al cerrar la ventana se cierra la app' 60 { -not (Responde) }
+  Esperar 'al cerrar la ventana se cierra la app' 60 { (Procesos) -eq 0 }
 
   Start-Process "$app\python\pythonw.exe" "-I `"$app\escritorio.py`""
   Esperar 'se vuelve a abrir' 60 { Responde }
