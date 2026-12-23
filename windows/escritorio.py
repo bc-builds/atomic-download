@@ -116,6 +116,10 @@ def traer_delante(h):
 def en_la_ventana(ventana, hacer):
     """Ejecuta algo en el hilo de la ventana. Son retoques: si fallan, se sigue sin ellos."""
     try:
+        for _ in range(300):  # recién abierta puede no existir aún
+            if ventana.native and ventana.native.IsHandleCreated:
+                break
+            time.sleep(0.1)
         from System import Action
         ventana.native.Invoke(Action(hacer))
     except Exception as e:
@@ -148,8 +152,10 @@ class Escritorio:
         self.atomic.poner_atajo, self.atomic.al_acabar = self.poner_atajo, self.avisar_fin
 
     def al_empezar(self):
-        """Lo llama pywebview cuando la ventana ya existe."""
-        if self.atomic.leer_ajustes()["atajo"] and not self.poner_atajo(True):
+        """Lo llama pywebview al arrancar. Con el atajo quitado también, para que no quede el arranque con Windows."""
+        with self.atomic.cerrojo:  # que no se cruce con un cambio en Ajustes
+            bien = self.poner_atajo(self.atomic.leer_ajustes()["atajo"])
+        if not bien:
             print("Ctrl+Alt+D lo tiene otro programa", flush=True)
 
     def poner_atajo(self, si):
@@ -173,7 +179,7 @@ class Escritorio:
         return False
 
     def mostrar(self):
-        if not self.ventana or self.ventana.native is None:
+        if not self.ventana:
             return False
 
         def delante():
@@ -365,8 +371,8 @@ def main(en_fondo=False):
     threading.Thread(target=actualizar_motor, daemon=True).start()
     print(f"En marcha en el puerto {puerto}", flush=True)
     if abrir_ventana(f"http://localhost:{puerto}", escritorio, en_fondo):
-        escritorio.ventana = atomic.poner_atajo = atomic.al_acabar = None
         vida["quedan"] = 0
+    escritorio.ventana = atomic.poner_atajo = atomic.al_acabar = None  # cerrada, o abierta en el navegador
     while vida["quedan"] > 0 or atomic.hay_activos():
         time.sleep(LATIDO)
         vida["quedan"] -= 1

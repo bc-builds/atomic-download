@@ -105,10 +105,12 @@ try {
   Write-Host 'ok: sigue en segundo plano'
   Api ajustes @{ carpeta = "$env:USERPROFILE\Videos\Otra carpeta" }
   [Windows.Forms.Clipboard]::SetText("mira http://127.0.0.1:9123/$([uri]::EscapeDataString($mp4))")
+  # el Windows de GitHub viene en No molestar: Win+N deja el foco en el boton que lo quita
+  Teclas 0x5B 0x4E; Start-Sleep 3; Teclas 0x0D; Start-Sleep 1; Teclas 0x1B; Start-Sleep 1
   Teclas 0x11 0x12 0x44
+  Start-Sleep -Milliseconds 1200; Captura '8-aviso-a'
   Esperar 'el atajo baja el enlace copiado' 60 { @(Lista).Count -eq 6 -and @(Lista | Where-Object { $_.estado -ne 'listo' }).Count -eq 0 }
-  # el Windows de GitHub esta en No molestar: los avisos van al centro de notificaciones (Win+N)
-  Start-Sleep 2; Teclas 0x5B 0x4E; Start-Sleep 3; Captura '8-avisos'; Teclas 0x1B; Start-Sleep 1
+  Start-Sleep 2; Captura '8-aviso-b'; Teclas 0x5B 0x4E; Start-Sleep 3; Captura '8-avisos'; Teclas 0x1B; Start-Sleep 1
   $t = @(Lista)[-1]
   $f = @(Get-ChildItem "$env:USERPROFILE\Videos\Otra carpeta" -File)
   if ($f.Count -ne 1) { throw "En la carpeta nueva hay: $f" }
@@ -157,6 +159,7 @@ try {
   if (Arranque) { throw 'Al quitar el atajo sigue arrancando con Windows' }
   Api ajustes @{ atajo = $true }
   Write-Host 'ok: quitar el atajo quita el arranque'
+  if (Select-String -Path "$datos\registro.txt" -Pattern 'sin retocar|Traceback|Sin aviso|otro programa' -Quiet) { throw 'Hay fallos en el registro' }
 
   Start-Process $Instalador '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
   if (-not (Test-Path "$app\python\Atomic Download.exe")) { throw 'Ha fallado instalar encima' }
