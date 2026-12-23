@@ -163,7 +163,12 @@ try {
   $exe = "$app\python\Atomic Download.exe"; $con = "-I `"$app\escritorio.py`""
   function Instalando { @(Get-Process | Where-Object { $_.ProcessName -like 'Atomic-Download-Instalador*' }).Count -gt 0 }
   Remove-Item "$([Environment]::GetFolderPath('Desktop'))\Atomic Download.lnk"
-  Esperar 'baja sola la version nueva' 60 { Select-String -Path "$datos\registro.txt" -Pattern '99.0.1 lista' -Quiet }
+  # la que abre el instalador no hereda la lista de mentira: se abre desde aqui
+  function Reabrir { Matar; Start-Process $exe $con; Esperar 'reabierta' 60 { Ventana } }
+  function Listas { @(Select-String -Path "$datos\registro.txt" -Pattern '99.0.1 lista').Count }
+  Write-Host "listas antes: $(Listas)"; $n1 = Listas
+  Reabrir
+  Esperar 'baja sola la version nueva' 60 { (Listas) -gt $n1 }
   Set-Content $marca x
   (Ventana).CloseMainWindow() | Out-Null
   Esperar 'escondida, se actualiza sola' 120 { -not (Test-Path $marca) }
@@ -172,9 +177,11 @@ try {
   if (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Atomic Download.lnk") { throw 'Vuelve a poner el icono quitado' }
   Start-Process $exe $con -Wait
   Esperar 'se abre tras actualizarse' 20 { Ventana }
+  $n1 = Listas
+  Reabrir
+  Esperar 'la tiene lista otra vez' 60 { (Listas) -gt $n1 }
   Api ajustes @{ atajo = $false }
   Set-Content $marca x
-  Esperar 'la tiene lista otra vez' 60 { @(Select-String -Path "$datos\registro.txt" -Pattern '99.0.1 lista').Count -ge 3 }
   (Ventana).CloseMainWindow() | Out-Null
   Esperar 'al cerrarla se actualiza sola' 60 { -not (Test-Path $marca) }
   Esperar 'acaba' 90 { -not (Instalando) }

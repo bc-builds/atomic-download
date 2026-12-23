@@ -85,6 +85,7 @@ class Actualizador:
     def preparar(self):
         """Busca y baja. Se llama cada pocas horas."""
         nueva = buscar()
+        print(f"Versiones: tengo {instalada()}, nueva {nueva and nueva['version']}, en {LISTA.split('/')[2]}", flush=True)
         if nueva and self.intentos(nueva["version"]) < self.INTENTOS and self.lista != (nueva, self.carpeta):
             self.bajar(nueva)
             self.lista = (nueva, self.carpeta)
