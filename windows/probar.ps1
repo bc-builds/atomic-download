@@ -156,9 +156,9 @@ try {
   $env:ATOMIC_DOWNLOAD_VERSIONES = ''
   Stop-Process -Id $web.Id, $web2.Id -Force -ErrorAction SilentlyContinue
   Api ajustes @{ atajo = $false }
-  if (Arranque) { throw 'Al quitar el atajo sigue arrancando con Windows' }
+  Esperar 'sin atajo no arranca con Windows' 40 { -not (Arranque) }
   Api ajustes @{ atajo = $true }
-  Write-Host 'ok: quitar el atajo quita el arranque'
+  Esperar 'con atajo si' 40 { Arranque }
   if (Select-String -Path "$datos\registro.txt" -Pattern 'sin retocar|Traceback|Sin aviso|otro programa' -Quiet) { throw 'Hay fallos en el registro' }
 
   Start-Process $Instalador '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
