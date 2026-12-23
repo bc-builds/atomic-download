@@ -23,7 +23,7 @@ function Intro { [V]::SetForegroundWindow((Asistente).MainWindowHandle) | Out-Nu
 
 function Api($ruta, $datos) { Invoke-RestMethod "http://127.0.0.1:8765/api/$ruta" -Method Post -ContentType application/json -Body ($datos | ConvertTo-Json) | Out-Null }
 function Lista { (Invoke-WebRequest http://127.0.0.1:8765/api/trabajos).Content | ConvertFrom-Json }
-function Atajo { foreach ($k in 0x11, 0x12, 0x44) { [V]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 100; foreach ($k in 0x44, 0x12, 0x11) { [V]::keybd_event($k, 0, 2, [UIntPtr]::Zero) } }
+function Teclas { foreach ($k in $args) { [V]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 100; foreach ($k in $args) { [V]::keybd_event($k, 0, 2, [UIntPtr]::Zero) } }
 function Arranque { (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).'Atomic Download' }
 function Matar { Get-CimInstance Win32_Process -Filter "Name='Atomic Download.exe'" | Where-Object { $_.ExecutablePath -like "$app\*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep 2 }
 
@@ -105,15 +105,11 @@ try {
   Write-Host 'ok: sigue en segundo plano'
   Api ajustes @{ carpeta = "$env:USERPROFILE\Videos\Otra carpeta" }
   [Windows.Forms.Clipboard]::SetText("mira http://127.0.0.1:9123/$([uri]::EscapeDataString($mp4))")
-  Atajo
-  Start-Sleep 2; Captura '8-aviso-a'
-  Write-Host "copiado: $([Windows.Forms.Clipboard]::GetText())"
-  try { Write-Host "web de prueba: $((Invoke-WebRequest "http://127.0.0.1:9123/$([uri]::EscapeDataString($mp4))" -Method Head).StatusCode)" } catch { Write-Host "web de prueba: $_" }
-  Start-Sleep 6
-  Write-Host (Lista | Where-Object { $_.atajo } | ConvertTo-Json -Depth 4)
-  Esperar 'el atajo baja el enlace copiado' 60 { @(Lista | Where-Object { $_.atajo -and $_.estado -eq 'listo' }).Count -eq 1 }
-  Start-Sleep 1; Captura '8-aviso-b'
-  $t = Lista | Where-Object { $_.atajo }
+  Teclas 0x11 0x12 0x44
+  Esperar 'el atajo baja el enlace copiado' 60 { @(Lista).Count -eq 6 -and @(Lista | Where-Object { $_.estado -ne 'listo' }).Count -eq 0 }
+  # el Windows de GitHub esta en No molestar: los avisos van al centro de notificaciones (Win+N)
+  Start-Sleep 2; Teclas 0x5B 0x4E; Start-Sleep 3; Captura '8-avisos'; Teclas 0x1B; Start-Sleep 1
+  $t = @(Lista)[-1]
   $f = @(Get-ChildItem "$env:USERPROFILE\Videos\Otra carpeta" -File)
   if ($f.Count -ne 1) { throw "En la carpeta nueva hay: $f" }
   $c = @([Windows.Forms.Clipboard]::GetFileDropList())
@@ -121,7 +117,7 @@ try {
   Write-Host 'ok: guarda en la carpeta elegida y lo copia'
   Api "trabajos/$($t.id)/borrar" @{}
   $papelera = @((New-Object -ComObject Shell.Application).NameSpace(10).Items() | ForEach-Object { $_.Name })
-  if ((Test-Path -LiteralPath $f[0].FullName) -or @(Lista | Where-Object { $_.atajo }).Count -or -not ($papelera -like 'raro*')) { throw "Borrar: papelera = $papelera" }
+  if ((Test-Path -LiteralPath $f[0].FullName) -or @(Lista).Count -ne 5 -or -not ($papelera -like 'raro*')) { throw "Borrar: papelera = $papelera" }
   Write-Host 'ok: borrar lo manda a la papelera'
   Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`"" -Wait
   Esperar 'abrirla otra vez saca la escondida' 15 { Ventana }
