@@ -153,12 +153,48 @@ try {
   Start-Sleep 25; Captura '10-actualizada'
   Intro
   Esperar 'actualizada y abierta' 60 { Responde }
-  $env:ATOMIC_DOWNLOAD_VERSIONES = ''
-  Stop-Process -Id $web.Id, $web2.Id -Force -ErrorAction SilentlyContinue
   Api ajustes @{ atajo = $false }
   Esperar 'sin atajo no arranca con Windows' 40 { -not (Arranque) }
   Api ajustes @{ atajo = $true }
   Esperar 'con atajo si' 40 { Arranque }
+
+  # --- se actualiza sola. El instalador vacia static\: la marca desaparece cuando ha pasado
+  $marca = "$app\static\marca.txt"
+  $exe = "$app\python\Atomic Download.exe"; $con = "-I `"$app\escritorio.py`""
+  function Instalando { @(Get-Process | Where-Object { $_.ProcessName -like 'Atomic-Download-Instalador*' }).Count -gt 0 }
+  Remove-Item "$([Environment]::GetFolderPath('Desktop'))\Atomic Download.lnk"
+  Esperar 'baja sola la version nueva' 60 { Select-String -Path "$datos\registro.txt" -Pattern '99.0.1 lista' -Quiet }
+  Set-Content $marca x
+  (Ventana).CloseMainWindow() | Out-Null
+  Esperar 'escondida, se actualiza sola' 120 { -not (Test-Path $marca) }
+  Esperar 'y vuelve a su sitio' 90 { -not (Instalando) -and (Responde) }
+  if (Ventana) { throw 'Al actualizarse sola ensena la ventana' }
+  if (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Atomic Download.lnk") { throw 'Vuelve a poner el icono quitado' }
+  Start-Process $exe $con -Wait
+  Esperar 'se abre tras actualizarse' 20 { Ventana }
+  Api ajustes @{ atajo = $false }
+  Set-Content $marca x
+  Esperar 'la tiene lista otra vez' 60 { @(Select-String -Path "$datos\registro.txt" -Pattern '99.0.1 lista').Count -ge 3 }
+  (Ventana).CloseMainWindow() | Out-Null
+  Esperar 'al cerrarla se actualiza sola' 60 { -not (Test-Path $marca) }
+  Esperar 'acaba' 90 { -not (Instalando) }
+  Start-Sleep 3
+  if (Procesos) { throw 'Se ha vuelto a abrir sin pedirlo' }
+  Set-Content $marca x
+  Start-Process $exe $con
+  Esperar 'arranca despues' 60 { Ventana }
+  Start-Sleep 12
+  (Ventana).CloseMainWindow() | Out-Null
+  Esperar 'se cierra' 60 { (Procesos) -eq 0 }
+  Start-Sleep 5
+  if (-not (Test-Path $marca)) { throw 'Insiste con una version que no se deja instalar' }
+  Write-Host 'ok: no insiste mas de dos veces'
+  $env:ATOMIC_DOWNLOAD_VERSIONES = ''
+  Stop-Process -Id $web.Id, $web2.Id -Force -ErrorAction SilentlyContinue
+  Start-Process $exe $con
+  Esperar 'arranca con la lista de verdad' 60 { Ventana }
+  Api ajustes @{ atajo = $true }
+  Esperar 'atajo puesto' 40 { Arranque }
   if (Select-String -Path "$datos\registro.txt" -Pattern 'sin retocar|Traceback|Sin aviso|otro programa' -Quiet) { throw 'Hay fallos en el registro' }
 
   Start-Process $Instalador '/VERYSILENT /SUPPRESSMSGBOXES' -Wait

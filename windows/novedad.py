@@ -1,9 +1,10 @@
-"""Versiones nuevas en Windows: mira en GitHub, baja el instalador, comprueba que es el publicado y lo abre."""
+"""Versiones nuevas en Windows: mira en GitHub, baja el instalador, comprueba que es el publicado y lo instala."""
 import hashlib
 import json
 import os
 import shutil
 import subprocess
+import threading
 import urllib.request
 from pathlib import Path
 
@@ -44,17 +45,63 @@ def buscar():
     return mejor
 
 
-def instalar(nueva, carpeta):
-    """Baja el instalador y lo abre. Él mismo cierra la app."""
-    shutil.rmtree(carpeta, ignore_errors=True)
-    carpeta.mkdir(parents=True)
-    exe = carpeta / f"Atomic-Download-Instalador-{nueva['version']}.exe"
-    suma = hashlib.sha256()
-    with urllib.request.urlopen(nueva["url"], timeout=30) as r, open(exe, "wb") as f:
-        while trozo := r.read(1 << 20):
-            suma.update(trozo)
-            f.write(trozo)
-    if suma.hexdigest() != nueva["sha256"]:
-        exe.unlink()
-        raise ValueError("el instalador bajado no coincide con el publicado")
-    subprocess.Popen([str(exe)])
+def suma(ruta):
+    with open(ruta, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+class Actualizador:
+    """Baja la versión nueva en segundo plano y la instala sin preguntar cuando no molesta."""
+
+    INTENTOS = 2  # si una versión no se deja instalar sola, se queda el botón
+
+    def __init__(self, carpeta):
+        self.carpeta, self.apuntes = carpeta, carpeta.with_name("actualizaciones.txt")
+        self.cerrojo, self.lista = threading.Lock(), None
+
+    def bajar(self, nueva):
+        """Deja el instalador en disco, comprobado, y devuelve dónde está."""
+        exe = self.carpeta / f"Atomic-Download-Instalador-{nueva['version']}.exe"
+        with self.cerrojo:
+            if not (exe.is_file() and suma(exe) == nueva["sha256"]):
+                shutil.rmtree(self.carpeta, ignore_errors=True)
+                self.carpeta.mkdir(parents=True)
+                medio = exe.with_suffix(".medio")
+                with urllib.request.urlopen(nueva["url"], timeout=30) as r, open(medio, "wb") as f:
+                    shutil.copyfileobj(r, f, 1 << 20)
+                if suma(medio) != nueva["sha256"]:
+                    medio.unlink()
+                    raise ValueError("el instalador bajado no coincide con el publicado")
+                medio.replace(exe)
+        return exe
+
+    def intentos(self, version):
+        try:
+            v, n = self.apuntes.read_text(encoding="utf-8").split()
+            return int(n) if v == version else 0
+        except (OSError, ValueError):
+            return 0
+
+    def preparar(self):
+        """Busca y baja. Se llama cada pocas horas."""
+        nueva = buscar()
+        if nueva and self.intentos(nueva["version"]) < self.INTENTOS and self.lista != (nueva, self.carpeta):
+            self.bajar(nueva)
+            self.lista = (nueva, self.carpeta)
+            print(f"Versión {nueva['version']} lista para instalarse", flush=True)
+
+    def instalar_sola(self, reabrir):
+        """Lanza el instalador sin ventanas; él cierra la app. True si lo ha lanzado."""
+        if not self.lista:
+            return False
+        nueva, self.lista = self.lista[0], None
+        try:
+            exe = self.bajar(nueva)  # por si alguien lo ha tocado desde que se bajó
+            self.apuntes.write_text(f"{nueva['version']} {self.intentos(nueva['version']) + 1}", encoding="utf-8")
+            subprocess.Popen([str(exe), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ACTUALIZAR=1",
+                              f"/REABRIR={int(reabrir)}"], cwd=str(self.carpeta))
+        except (OSError, ValueError) as e:
+            print(f"No se ha podido actualizar sola: {e}", flush=True)
+            return False
+        print(f"Instalando la versión {nueva['version']}", flush=True)
+        return True

@@ -136,6 +136,28 @@ def clic_derecho(ventana):
     ventana.native.browser.webview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
 
 
+def apagando():
+    return os.name == "nt" and ctypes.windll.user32.GetSystemMetrics(0x2000)  # Windows se está cerrando
+
+
+def mantener_al_dia(actualizador, escritorio, atomic):
+    """Busca versión nueva al abrir y cada 6 horas. Escondida y sin descargas, la instala y vuelve a su sitio."""
+    vuelta = 0
+    while True:
+        if vuelta % 360 == 0:
+            try:
+                actualizador.preparar()
+            except (OSError, ValueError) as e:
+                print(f"Sin versión nueva: {e}", flush=True)
+        time.sleep(60)
+        vuelta += 1
+        try:
+            if escritorio.escondida() and not atomic.hay_activos() and not apagando():
+                actualizador.instalar_sola(reabrir=True)
+        except Exception:
+            traceback.print_exc()
+
+
 class Escritorio:
     """La ventana y lo que la rodea: esconderse, el atajo y los avisos. Solo en la copia que lleva el servidor."""
 
@@ -171,12 +193,16 @@ class Escritorio:
         return True
 
     def al_cerrar(self):
-        apagando = ctypes.windll.user32.GetSystemMetrics(0x2000)  # no estorbar al apagar el ordenador
-        if self.saliendo or apagando or not self.fondo:
+        if self.saliendo or apagando() or not self.fondo:
             return True
         # después de contestar: el hilo de la ventana está esperando esta respuesta
         threading.Timer(0.05, lambda: en_la_ventana(self.ventana, self.ventana.native.Hide)).start()
         return False
+
+    def escondida(self):
+        nativa = self.fondo and self.ventana and self.ventana.native
+        return bool(nativa and nativa.IsHandleCreated
+                    and not ctypes.windll.user32.IsWindowVisible(ctypes.c_void_p(nativa.Handle.ToInt64())))
 
     def mostrar(self):
         if not self.ventana:
@@ -308,7 +334,7 @@ def main(en_fondo=False):
     if en_fondo and not atomic.guardados().get("atajo"):
         return
     escritorio = Escritorio(atomic)
-    shutil.rmtree(DATOS / "actualizacion", ignore_errors=True)
+    actualizador = novedad.Actualizador(DATOS / "actualizacion")
 
     @atomic.app.post("/api/mostrar")
     def mostrar():
@@ -320,7 +346,8 @@ def main(en_fondo=False):
     @atomic.app.get("/api/novedad")
     def hay_novedad():
         nueva = novedad.buscar() if atomic.es_local() else None
-        return atomic.jsonify(nueva and {"version": nueva["version"]})
+        sola = nueva and actualizador.intentos(nueva["version"]) < actualizador.INTENTOS
+        return atomic.jsonify(nueva and {"version": nueva["version"], "sola": sola})
 
     @atomic.app.post("/api/novedad")
     def actualizar():
@@ -331,7 +358,7 @@ def main(en_fondo=False):
         if not nueva:
             raise atomic.ErrorUsuario("Ya tienes la última versión.")
         try:
-            novedad.instalar(nueva, DATOS / "actualizacion")
+            subprocess.Popen([str(actualizador.bajar(nueva))])
         except (OSError, ValueError) as e:
             print(f"No se ha podido actualizar: {e}", flush=True)
             raise atomic.ErrorUsuario("No he podido bajar la versión nueva. Prueba más tarde.")
@@ -369,6 +396,7 @@ def main(en_fondo=False):
     atomic.empezar()
     threading.Thread(target=servidor.run, daemon=True).start()
     threading.Thread(target=actualizar_motor, daemon=True).start()
+    threading.Thread(target=mantener_al_dia, args=(actualizador, escritorio, atomic), daemon=True).start()
     print(f"En marcha en el puerto {puerto}", flush=True)
     if abrir_ventana(f"http://localhost:{puerto}", escritorio, en_fondo):
         vida["quedan"] = 0
@@ -378,6 +406,8 @@ def main(en_fondo=False):
         vida["quedan"] -= 1
     atomic.terminar()
     print("Cerrada", flush=True)
+    if not apagando():
+        actualizador.instalar_sola(reabrir=False)
 
 
 if __name__ == "__main__":

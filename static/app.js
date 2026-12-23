@@ -298,7 +298,7 @@ function actualizar(e, t) {
 async function mirarNovedad() {
   const n = await api('/api/novedad').catch(() => null);
   if (!n) return;
-  $('novedad').firstElementChild.textContent = `Hay versión nueva: ${n.version}`;
+  $('novedad').firstElementChild.textContent = `Hay versión nueva: ${n.version}` + (n.sola ? '. Se instala sola al cerrar' : '');
   $('novedad').lastElementChild.onclick = async ev => {
     if (nativo) return nativo.actualizar(n.url);
     const b = ev.currentTarget;

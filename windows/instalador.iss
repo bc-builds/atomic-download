@@ -51,6 +51,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\python\Atomic Download.exe"; Parameters: "-I ""{app}\escritorio.py"""; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Atomic Download}"; Flags: nowait postinstall skipifsilent
+; actualización sola con la app en segundo plano: vuelve a dejarla junto al reloj
+Filename: "{app}\python\Atomic Download.exe"; Parameters: "-I ""{app}\escritorio.py"" --fondo"; WorkingDir: "{app}"; Flags: nowait; Check: Reabrir
 
 [UninstallDelete]
 ; los vídeos y el historial se quedan
@@ -85,6 +87,14 @@ function DwmSetWindowAttribute(h: HWND; a: LongWord; var v: Integer; t: LongWord
 function QuiereIcono(): Boolean;
 begin
   Result := ConIcono;
+  { al actualizarse sola no vuelve a poner un icono que hayas quitado }
+  if ExpandConstant('{param:ACTUALIZAR|0}') = '1' then
+    Result := FileExists(ExpandConstant('{autodesktop}\Atomic Download.lnk'));
+end;
+
+function Reabrir(): Boolean;
+begin
+  Result := ExpandConstant('{param:REABRIR|0}') = '1';
 end;
 
 { medidas de arte/generar.js, pasadas a la escala de esta pantalla }
