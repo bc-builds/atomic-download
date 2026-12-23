@@ -25,16 +25,18 @@ def instalada():
         return ""
 
 
-def buscar():
-    """{version, url, sha256} de la última, o None si ya la tienes o no se puede saber."""
+def buscar(estricto=False):
+    """{version, url, sha256} de la última, o None si ya la tienes o no se puede saber (en estricto, eso es un error)."""
     mia = instalada()
     if not mia:
         return None
     try:
         with urllib.request.urlopen(urllib.request.Request(LISTA, headers={"Accept": "application/vnd.github+json"}), timeout=10) as r:
             lista = json.load(r)
-    except (OSError, ValueError):
-        return None  # sin red o repo privado
+    except (OSError, ValueError):  # sin red o repo privado
+        if estricto:
+            raise
+        return None
     mejor = None
     for v in lista:  # las del móvil van en el mismo sitio, sin «pc-»
         exe = next((a for a in v.get("assets") or [] if a["name"].endswith(".exe")), None)
@@ -84,7 +86,7 @@ class Actualizador:
 
     def preparar(self):
         """Busca y baja. Se llama cada pocas horas."""
-        nueva = buscar()
+        nueva = buscar(estricto=True)
         print(f"Versiones: tengo {instalada()}, nueva {nueva and nueva['version']}, en {LISTA.split('/')[2]}", flush=True)
         if nueva and self.intentos(nueva["version"]) < self.INTENTOS and self.lista != (nueva, self.carpeta):
             self.bajar(nueva)

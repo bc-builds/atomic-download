@@ -142,15 +142,17 @@ def apagando():
 
 def mantener_al_dia(actualizador, escritorio, atomic):
     """Busca versión nueva al abrir y cada 6 horas. Escondida y sin descargas, la instala y vuelve a su sitio."""
-    vuelta = 0
+    faltan = 0  # minutos
     while True:
-        if vuelta % 360 == 0:
+        if faltan <= 0:
+            faltan = 360
             try:
                 actualizador.preparar()
             except (OSError, ValueError) as e:
-                print(f"Sin versión nueva: {e}", flush=True)
+                print(f"Sin poder mirar si hay versión nueva: {e}", flush=True)
+                faltan = 10  # recién encendido puede no haber internet aún
         time.sleep(60)
-        vuelta += 1
+        faltan -= 1
         try:
             if escritorio.escondida() and not atomic.hay_activos() and not apagando():
                 actualizador.instalar_sola(reabrir=True)

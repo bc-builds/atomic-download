@@ -96,7 +96,7 @@ try {
   Api ajustes @{ atajo = $true; calidadAtajo = 'max' }
   if ((Arranque) -notlike '*--fondo') { throw "Arranque con Windows: $(Arranque)" }
   Start-Sleep 1; Captura '7-ajustes'
-  $web = Start-Process "$app\python\python.exe" "-m http.server 9123 --bind 127.0.0.1 --directory `"$carpeta`"" -PassThru -WindowStyle Hidden
+  $web = Start-Process python "-m http.server 9123 --bind 127.0.0.1 --directory `"$carpeta`"" -PassThru -WindowStyle Hidden
   $mp4 = (Get-ChildItem $carpeta -Filter raro*.mp4 | Select-Object -First 1).Name
   (Ventana).CloseMainWindow() | Out-Null
   Esperar 'al cerrar se esconde' 15 { -not (Ventana) }
@@ -133,7 +133,8 @@ try {
   $suma = (Get-FileHash "$falsa\nuevo.exe" -Algorithm SHA256).Hash.ToLower()
   $json = ConvertTo-Json -Depth 5 @(@{ tag_name = 'pc-v99.0.1'; assets = @(@{ name = 'nuevo.exe'; digest = "sha256:$suma"; browser_download_url = 'http://127.0.0.1:9124/nuevo.exe' }) })
   [IO.File]::WriteAllText("$falsa\lista.json", $json)
-  $web2 = Start-Process "$app\python\python.exe" "-m http.server 9124 --bind 127.0.0.1 --directory `"$falsa`"" -PassThru -WindowStyle Hidden
+  # no con el Python de la app: el instalador cierra todo lo de su carpeta
+  $web2 = Start-Process python "-m http.server 9124 --bind 127.0.0.1 --directory `"$falsa`"" -PassThru -WindowStyle Hidden
   $env:ATOMIC_DOWNLOAD_VERSIONES = 'http://127.0.0.1:9124/lista.json'
   Start-Process $n[1].Value $n[2].Value
   Esperar 'arranca con Windows' 60 { Responde }
@@ -163,10 +164,9 @@ try {
   $exe = "$app\python\Atomic Download.exe"; $con = "-I `"$app\escritorio.py`""
   function Instalando { @(Get-Process | Where-Object { $_.ProcessName -like 'Atomic-Download-Instalador*' }).Count -gt 0 }
   Remove-Item "$([Environment]::GetFolderPath('Desktop'))\Atomic Download.lnk"
-  # la que abre el instalador no hereda la lista de mentira: se abre desde aqui
   function Reabrir { Matar; Start-Process $exe $con; Esperar 'reabierta' 60 { Ventana } }
   function Listas { @(Select-String -Path "$datos\registro.txt" -Pattern '99.0.1 lista').Count }
-  Write-Host "listas antes: $(Listas)"; $n1 = Listas
+  $n1 = Listas
   Reabrir
   Esperar 'baja sola la version nueva' 60 { (Listas) -gt $n1 }
   Set-Content $marca x
