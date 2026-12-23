@@ -38,6 +38,11 @@ Se abre en http://localhost:8765 y los vídeos van a `Descargas/Atomic Download`
 
 El historial se guarda en `.atomic-download`, en tu carpeta de usuario.
 
+En la versión instalada, **Ajustes** permite además:
+- **Ctrl+Alt+D** baja el enlace copiado sin abrir la app. Con el atajo activado se queda junto al reloj y arranca con Windows.
+- **Cambiar carpeta** elige dónde se guardan los vídeos.
+- Avisa cuando hay versión nueva y la instala. Solo funciona si el repositorio es público: en privado GitHub no deja verla.
+
 **Desde el móvil:** arranca con `--wifi` y abre en el móvil la dirección que sale en la terminal.
 Úsalo solo en una wifi de confianza: cualquiera en la misma red puede entrar.
 

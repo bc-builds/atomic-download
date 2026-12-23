@@ -75,3 +75,20 @@ def leer():
                 kernel.GlobalUnlock(bloque)
         finally:
             user.CloseClipboard()
+
+
+def a_la_papelera(rutas):
+    from ctypes import wintypes as w
+
+    class Operacion(ctypes.Structure):
+        _fields_ = [("hwnd", w.HWND), ("que", w.UINT), ("de", w.LPCWSTR), ("a", w.LPCWSTR), ("opciones", w.WORD),
+                    ("abortado", w.BOOL), ("nombres", w.LPVOID), ("titulo", w.LPCWSTR)]
+
+    if not rutas:
+        return
+    lista = ctypes.create_unicode_buffer("\0".join(rutas) + "\0")  # acaba en doble cero
+    # borrar; con papelera, sin preguntar, sin ventanas y sin avisos de error
+    op = Operacion(None, 3, ctypes.cast(lista, w.LPCWSTR), None, 0x0040 | 0x0010 | 0x0004 | 0x0400, False, None, None)
+    error = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    if error or op.abortado:
+        raise OSError(f"SHFileOperation: {error}")

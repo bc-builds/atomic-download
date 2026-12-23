@@ -2,7 +2,7 @@
 param([string]$Instalador)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type 'using System;using System.Runtime.InteropServices;public class V{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h, int[] r);}'
+Add-Type 'using System;using System.Runtime.InteropServices;public class V{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h, int[] r);[DllImport("user32.dll")]public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);}'
 New-Item -ItemType Directory -Force capturas | Out-Null
 function Captura($n) {
   $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -20,6 +20,12 @@ function Procesos { @(Get-CimInstance Win32_Process -Filter "Name='Atomic Downlo
 function Ventana { Get-Process 'Atomic Download' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Atomic Download' } | Select-Object -First 1 }
 function Asistente { Get-Process | Where-Object { $_.MainWindowTitle -like '*Atomic Download*' -and $_.ProcessName -like 'Atomic-Download-Instalador*' } | Select-Object -First 1 }
 function Intro { [V]::SetForegroundWindow((Asistente).MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 400; [Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+
+function Api($ruta, $datos) { Invoke-RestMethod "http://127.0.0.1:8765/api/$ruta" -Method Post -ContentType application/json -Body ($datos | ConvertTo-Json) | Out-Null }
+function Lista { (Invoke-WebRequest http://127.0.0.1:8765/api/trabajos).Content | ConvertFrom-Json }
+function Atajo { foreach ($k in 0x11, 0x12, 0x44) { [V]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 100; foreach ($k in 0x44, 0x12, 0x11) { [V]::keybd_event($k, 0, 2, [UIntPtr]::Zero) } }
+function Arranque { (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).'Atomic Download' }
+function Matar { Get-CimInstance Win32_Process -Filter "Name='Atomic Download.exe'" | Where-Object { $_.ExecutablePath -like "$app\*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep 2 }
 
 $app = "$env:LOCALAPPDATA\Programs\Atomic Download"
 $datos = "$env:LOCALAPPDATA\Atomic Download"
@@ -83,6 +89,75 @@ try {
   $guardados = $crudo | ConvertFrom-Json   # Invoke-RestMethod entrega la lista como un solo objeto
   if ($guardados.Count -ne 5 -or ($guardados.estado -ne 'listo')) { throw "No recuerda el historial: $crudo" }
   Write-Host 'ok: recuerda el historial'
+
+  # --- atajo y segundo plano
+  Esperar 'vuelve su ventana' 30 { Ventana }
+  if (Arranque) { throw 'Arranca con Windows sin haberlo pedido' }
+  Api ajustes @{ atajo = $true; calidadAtajo = 'max' }
+  if ((Arranque) -notlike '*--fondo') { throw "Arranque con Windows: $(Arranque)" }
+  Start-Sleep 1; Captura '7-ajustes'
+  $web = Start-Process "$app\python\python.exe" "-m http.server 9123 --bind 127.0.0.1 --directory `"$carpeta`"" -PassThru -WindowStyle Hidden
+  $mp4 = (Get-ChildItem $carpeta -Filter raro*.mp4 | Select-Object -First 1).Name
+  (Ventana).CloseMainWindow() | Out-Null
+  Esperar 'al cerrar se esconde' 15 { -not (Ventana) }
+  Start-Sleep 20
+  if ((Procesos) -ne 1) { throw 'Escondida, se ha cerrado sola' }
+  Write-Host 'ok: sigue en segundo plano'
+  Api ajustes @{ carpeta = "$env:USERPROFILE\Videos\Otra carpeta" }
+  [Windows.Forms.Clipboard]::SetText("mira http://127.0.0.1:9123/$([uri]::EscapeDataString($mp4))")
+  Atajo
+  Start-Sleep 1; Captura '8-aviso-a'
+  Esperar 'el atajo baja el enlace copiado' 60 { @(Lista | Where-Object { $_.atajo -and $_.estado -eq 'listo' }).Count -eq 1 }
+  Start-Sleep 1; Captura '8-aviso-b'
+  $t = Lista | Where-Object { $_.atajo }
+  $f = @(Get-ChildItem "$env:USERPROFILE\Videos\Otra carpeta" -File)
+  if ($f.Count -ne 1) { throw "En la carpeta nueva hay: $f" }
+  $c = @([Windows.Forms.Clipboard]::GetFileDropList())
+  if ($c.Count -ne 1 -or $c[0] -ne $f[0].FullName) { throw "El atajo ha copiado: $c" }
+  Write-Host 'ok: guarda en la carpeta elegida y lo copia'
+  Api "trabajos/$($t.id)/borrar" @{}
+  $papelera = @((New-Object -ComObject Shell.Application).NameSpace(10).Items() | ForEach-Object { $_.Name })
+  if ((Test-Path -LiteralPath $f[0].FullName) -or @(Lista | Where-Object { $_.atajo }).Count -or -not ($papelera -like 'raro*')) { throw "Borrar: papelera = $papelera" }
+  Write-Host 'ok: borrar lo manda a la papelera'
+  Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`"" -Wait
+  Esperar 'abrirla otra vez saca la escondida' 15 { Ventana }
+  if ((Procesos) -ne 1) { throw 'Hay dos copias' }
+  Matar
+  $n = [regex]::Match((Arranque), '^"(.+?)" (.+)$').Groups
+
+  # --- arranque con Windows y version nueva (desde una lista de mentira)
+  $falsa = New-Item -ItemType Directory -Force "$env:TEMP\falsa"
+  Copy-Item $Instalador "$falsa\nuevo.exe"
+  $suma = (Get-FileHash "$falsa\nuevo.exe" -Algorithm SHA256).Hash.ToLower()
+  $json = ConvertTo-Json -Depth 5 @(@{ tag_name = 'pc-v99.0.1'; assets = @(@{ name = 'nuevo.exe'; digest = "sha256:$suma"; browser_download_url = 'http://127.0.0.1:9124/nuevo.exe' }) })
+  [IO.File]::WriteAllText("$falsa\lista.json", $json)
+  $web2 = Start-Process "$app\python\python.exe" "-m http.server 9124 --bind 127.0.0.1 --directory `"$falsa`"" -PassThru -WindowStyle Hidden
+  $env:ATOMIC_DOWNLOAD_VERSIONES = 'http://127.0.0.1:9124/lista.json'
+  Start-Process $n[1].Value $n[2].Value
+  Esperar 'arranca con Windows' 60 { Responde }
+  Start-Sleep 8
+  if (Ventana) { throw 'Al arrancar con Windows ensena la ventana' }
+  Write-Host 'ok: arranca escondida'
+  Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`"" -Wait
+  Esperar 'sale al abrirla' 15 { Ventana }
+  Start-Sleep 5; Captura '9-novedad'
+  if ((Invoke-RestMethod http://127.0.0.1:8765/api/novedad).version -ne '99.0.1') { throw 'No ve la version nueva' }
+  Api novedad @{}
+  Esperar 'actualizar abre el instalador nuevo' 30 { Asistente }
+  Start-Sleep 2; Intro
+  Esperar 'el instalador cierra la app' 90 { (Procesos) -eq 0 }
+  Start-Sleep 5
+  Esperar 'acaba de actualizar' 200 { (Test-Path "$app\version.txt") -and (Asistente) -and -not (Get-ChildItem $app -Filter '*.tmp') }
+  Start-Sleep 25; Captura '10-actualizada'
+  Intro
+  Esperar 'actualizada y abierta' 60 { Responde }
+  $env:ATOMIC_DOWNLOAD_VERSIONES = ''
+  Stop-Process -Id $web.Id, $web2.Id -Force -ErrorAction SilentlyContinue
+  Api ajustes @{ atajo = $false }
+  if (Arranque) { throw 'Al quitar el atajo sigue arrancando con Windows' }
+  Api ajustes @{ atajo = $true }
+  Write-Host 'ok: quitar el atajo quita el arranque'
+
   Start-Process $Instalador '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
   if (-not (Test-Path "$app\python\Atomic Download.exe")) { throw 'Ha fallado instalar encima' }
   Write-Host 'ok: se instala encima con la app abierta'
@@ -92,6 +167,7 @@ try {
 Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
 Esperar 'se desinstala' 60 { -not (Test-Path "$app\python") }
 Esperar 'no deja restos en AppData' 30 { -not (Test-Path $datos) }
+if (Arranque) { throw 'Al desinstalar sigue el arranque con Windows' }
 Esperar 'quita los accesos directos' 30 { -not (Test-Path $menu) }
 if (-not (Get-ChildItem $carpeta -Filter *.mp4)) { throw 'Ha borrado los videos' }
 Write-Host 'TODO BIEN'

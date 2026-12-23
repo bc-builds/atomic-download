@@ -47,7 +47,7 @@
         <p id="datos"></p>
         <fieldset>
           <legend>Calidad</legend>
-          <div id="calidades"></div>
+          <div id="calidades" class="opciones"></div>
         </fieldset>
         <button class="lleno" id="descargar">Descargar ↓</button>
       </form>
@@ -68,13 +68,37 @@
       <label class="marca"><input type="checkbox" id="soloWifi"><span>Bajar solo con wifi</span></label>
       </div>
       <label class="marca" id="ajusteCopiar" hidden><input type="checkbox" id="copiar"><span>Copiar el vídeo al terminar, para pegarlo con Ctrl+V</span></label>
+      <div id="ajusteAtajo" hidden>
+        <label class="marca"><input type="checkbox" id="atajo"><span>Ctrl+Alt+D baja el enlace copiado, sin abrir la app</span></label>
+        <div id="detalleAtajo" hidden>
+          <p><span class="banda">Se queda junto al reloj y arranca con Windows. Para cerrarla del todo: clic derecho en su icono, Salir.</span></p>
+          <label for="calidadAtajo">Calidad del atajo</label>
+          <select id="calidadAtajo">
+            <option value="max">Máxima</option>
+            <option value="1080">1080p</option>
+            <option value="720">720p</option>
+            <option value="480">480p</option>
+            <option value="discord">Para Discord (10 MB)</option>
+            <option value="audio">Solo audio (MP3)</option>
+          </select>
+        </div>
+      </div>
     </details>
     <details id="cuentas" hidden>
       <summary>Mis cuentas</summary>
       <p><span class="banda">Para vídeos que piden iniciar sesión. Se queda solo en este móvil.</span></p>
       <div></div>
     </details>
-    <p class="pie" id="carpeta" hidden><span class="banda"></span></p>
+    <p class="pie" id="carpeta" hidden><span class="banda"></span><button type="button" class="accion" id="cambiarCarpeta" hidden>Cambiar carpeta</button></p>
+    <div id="filtro" hidden>
+      <input id="busca" type="text" autocomplete="off" spellcheck="false" placeholder="Buscar en lo descargado" aria-label="Buscar en lo descargado">
+      <div class="opciones" role="group" aria-label="Qué enseñar">
+        <label><input type="radio" name="tipo" value="todo" checked><span>Todo</span></label>
+        <label><input type="radio" name="tipo" value="video"><span>Vídeos</span></label>
+        <label><input type="radio" name="tipo" value="audio"><span>MP3</span></label>
+      </div>
+      <p id="nada" role="status" hidden><span class="banda">No hay nada con eso.</span></p>
+    </div>
   </div>
 
   <section id="descargas" aria-label="Descargas"></section>

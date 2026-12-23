@@ -8,6 +8,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import uuid
 import webbrowser
@@ -43,6 +44,9 @@ pool = ThreadPoolExecutor(max_workers=3)
 trabajos: dict[str, dict] = {}
 cerrojo = threading.RLock()
 cerrando = threading.Event()
+# Los pone la versión instalada (windows/escritorio.py)
+poner_atajo = None      # poner_atajo(sí o no): False si no se ha podido
+al_acabar = None        # al_acabar(trabajo), para las descargas hechas con el atajo
 
 
 class ErrorUsuario(Exception):
@@ -79,20 +83,38 @@ def cargar():
         if t["estado"] in ACTIVOS:
             t.update(estado="error", error="Se cortó al cerrar la app.")
         elif t["estado"] == "listo":
-            t["archivos"] = [a for a in t["archivos"] if os.path.isfile(a)]
+            # si falta la carpeta entera, será un disco sin conectar: no lo damos por borrado
+            t["archivos"] = [a for a in t["archivos"] if os.path.isfile(a) or not os.path.isdir(os.path.dirname(a))]
             if not t["archivos"]:
                 continue  # lo has borrado o movido: fuera del muro
         trabajos[t["id"]] = t
 
 
-# ---------- copiar al terminar ----------
+# ---------- ajustes y copiar al terminar ----------
+
+def guardados():
+    try:
+        datos = json.loads(AJUSTES.read_text(encoding="utf-8"))
+        return datos if isinstance(datos, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
 
 def leer_ajustes():
-    try:
-        copiar = json.loads(AJUSTES.read_text(encoding="utf-8")).get("copiar", True)
-    except (OSError, ValueError, AttributeError):
-        copiar = True
-    return {"copiar": bool(copiar) if portapapeles.DISPONIBLE else None}  # None: aquí no se puede
+    """None en lo que aquí no se puede: copiar solo en Windows; el atajo, solo en la versión instalada."""
+    a = guardados()
+    return {
+        "copiar": a.get("copiar", True) if portapapeles.DISPONIBLE else None,
+        "atajo": a.get("atajo", False) if poner_atajo else None,
+        "calidadAtajo": a.get("calidadAtajo", "1080"),
+    }
+
+
+def destino():
+    """La carpeta donde se guarda todo."""
+    if "ATOMIC_DOWNLOAD_CARPETA" in os.environ:
+        return CARPETA
+    return Path(guardados().get("carpeta") or CARPETA)
 
 
 def copiar_al_terminar(trabajo, archivos):
@@ -135,6 +157,8 @@ def opciones_base(navegador=None):
 
 
 def mensaje_error(e):
+    if isinstance(e, ErrorUsuario):
+        return str(e)
     texto = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).removeprefix("ERROR: ").removeprefix("Postprocessing: ").strip()
     t = texto.lower()
     pistas = [
@@ -259,15 +283,17 @@ def descargar(trabajo):
         except Exception as e:
             trabajo.update(estado="error", error=mensaje_error(e))
             guardar()
+            avisar_atajo(trabajo)
             return
         if trabajo["cancelar"]:
             return
     # Lo que está a medias va a su propia carpeta: al cancelar o fallar se borra entera.
-    temporal = CARPETA / f".tmp-{uuid.uuid4().hex}"
+    carpeta = destino()
+    temporal = carpeta / f".tmp-{uuid.uuid4().hex}"
 
     opts = {
         **opciones_base(trabajo["navegador"]),
-        "paths": {"home": str(CARPETA), "temp": str(temporal)},
+        "paths": {"home": str(carpeta), "temp": str(temporal)},
         "outtmpl": "%(title).150B [%(id).40B]%(height& {}p|)s.%(ext)s",
         "windowsfilenames": True,
         "progress_hooks": [progreso],
@@ -293,7 +319,10 @@ def descargar(trabajo):
 
     try:
         trabajo["estado"] = "preparando"
-        CARPETA.mkdir(parents=True, exist_ok=True)
+        try:
+            carpeta.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            raise ErrorUsuario(f"No encuentro la carpeta {carpeta}. ¿Está conectado el disco?")
         with yt_dlp.YoutubeDL(opts) as ydl:
             if calidad == "audio":
                 ydl.add_post_processor(Caratula(ydl))
@@ -315,6 +344,15 @@ def descargar(trabajo):
     finally:
         shutil.rmtree(temporal, ignore_errors=True)
         guardar()
+        avisar_atajo(trabajo)
+
+
+def avisar_atajo(trabajo):
+    if al_acabar and trabajo.get("atajo") and not trabajo["cancelar"]:
+        try:
+            al_acabar(trabajo)
+        except Exception as e:
+            print(f"Sin aviso: {e}", file=sys.stderr)
 
 
 # ---------- API ----------
@@ -390,7 +428,7 @@ def inicio():
 
 @app.get("/api/config")
 def config():
-    return jsonify(app="atomic-download", carpeta=str(CARPETA), local=es_local())
+    return jsonify(app="atomic-download", carpeta=str(destino()), local=es_local())
 
 
 @app.get("/api/ajustes")
@@ -403,11 +441,34 @@ def cambiar_ajustes():
     datos = request.get_json()
     if not es_local():
         abort(403)
-    if not isinstance(datos, dict) or not isinstance(datos.get("copiar"), bool):
+    if not isinstance(datos, dict) or not datos.keys() <= {"copiar", "atajo", "calidadAtajo", "carpeta"} \
+            or not all(isinstance(datos[k], bool) for k in ("copiar", "atajo") if k in datos):
         raise ErrorUsuario("Petición incorrecta.")
-    AJUSTES.parent.mkdir(parents=True, exist_ok=True)
-    AJUSTES.write_text(json.dumps({"copiar": datos["copiar"]}), encoding="utf-8")
+    if "calidadAtajo" in datos:
+        datos["calidadAtajo"] = leer_calidad({"calidad": datos["calidadAtajo"]})
+    if "carpeta" in datos:
+        datos["carpeta"] = comprobar_carpeta(datos["carpeta"])
+    with cerrojo:
+        if "atajo" in datos and poner_atajo and not poner_atajo(datos["atajo"]):
+            raise ErrorUsuario("Otro programa ya usa Ctrl+Alt+D. Ciérralo y prueba otra vez.")
+        AJUSTES.parent.mkdir(parents=True, exist_ok=True)
+        tmp = AJUSTES.with_suffix(".tmp")
+        tmp.write_text(json.dumps({**guardados(), **datos}, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(AJUSTES)
     return "", 204
+
+
+def comprobar_carpeta(ruta):
+    ruta = Path(str(ruta).strip().strip('"')).expanduser()
+    if not ruta.is_absolute():
+        raise ErrorUsuario("Escribe la ruta entera de la carpeta.")
+    try:
+        ruta.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=ruta):
+            pass
+    except OSError:
+        raise ErrorUsuario("No puedo guardar en esa carpeta. Elige otra.")
+    return str(ruta)
 
 
 @app.post("/api/info")
@@ -449,7 +510,7 @@ def crear_varios():
     return jsonify([publico(encolar(u, calidad, navegador, titulo=u[:300], rapida=True, tanda=tanda)) for u in urls]), 201
 
 
-def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=False, tanda=None):
+def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=False, tanda=None, atajo=False):
     with cerrojo:
         for t in trabajos.values():  # la misma descarga ya en marcha: no duplicar
             if (t["url"], t["calidad"]) == (url, calidad) and not t["cancelar"] \
@@ -458,7 +519,7 @@ def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=
         t = {
             "id": uuid.uuid4().hex, "url": url, "calidad": calidad, "navegador": navegador,
             "titulo": titulo, "miniatura": miniatura, "cantidad": cantidad, "rapida": rapida,
-            "tanda": tanda, "copiado": False,
+            "tanda": tanda, "copiado": False, "atajo": atajo,
             "estado": "en cola", "fase": None, "porcentaje": None, "velocidad": None,
             "restante": None, "error": None, "archivos": [], "cancelar": False,
         }
@@ -494,6 +555,33 @@ def quitar(id):
         t = trabajos.pop(id, None)
     if t:
         t["cancelar"] = True
+        guardar()
+    return "", 204
+
+
+@app.post("/api/trabajos/<id>/borrar")
+def borrar(id):
+    """Borra los archivos y los quita del muro. En Windows van a la papelera."""
+    request.get_json()
+    if not es_local():
+        abort(403)
+    with cerrojo:
+        t = trabajos.get(id)
+        if not t or t["estado"] != "listo":
+            raise ErrorUsuario("Esa descarga ya no está.")
+        rutas = [os.path.abspath(a) for a in t["archivos"] if os.path.isfile(a)]
+        try:
+            if portapapeles.DISPONIBLE:
+                portapapeles.a_la_papelera(rutas)
+            else:
+                for r in rutas:
+                    os.remove(r)
+        except OSError:
+            raise ErrorUsuario("No he podido borrarlo. ¿Lo tienes abierto en otro programa?")
+        for otro in [x for x in trabajos.values() if x["estado"] == "listo"]:  # el mismo archivo puede estar dos veces
+            otro["archivos"] = [a for a in otro["archivos"] if os.path.abspath(a) not in rutas]
+            if otro is t or not otro["archivos"]:
+                del trabajos[otro["id"]]
         guardar()
     return "", 204
 
@@ -564,7 +652,7 @@ def crear_servidor(host, puerto):
 
 
 def empezar():
-    for resto in CARPETA.glob(".tmp-*"):
+    for resto in destino().glob(".tmp-*"):
         shutil.rmtree(resto, ignore_errors=True)
     cargar()
 
@@ -596,7 +684,7 @@ def main():
     print(f"\n  Atomic Download en {url}")
     if a.wifi:
         print(f"  Desde el móvil: http://{ip_wifi()}:{a.puerto}  (cualquiera en tu wifi puede entrar)")
-    print(f"  Los vídeos van a {CARPETA}\n  Ctrl+C para cerrar\n", flush=True)
+    print(f"  Los vídeos van a {destino()}\n  Ctrl+C para cerrar\n", flush=True)
     if not a.sin_navegador:
         threading.Timer(1, webbrowser.open, [url]).start()
     try:

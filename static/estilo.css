@@ -65,13 +65,13 @@ h2 { font-size: 17px; font-weight: 600; line-height: 1.4; margin: 0; overflow-wr
 #datos { margin: 6px 0 18px; font-size: 13px; }
 fieldset { border: 0; padding: 0; margin: 0 0 20px; min-width: 0; }
 legend { font-size: 13px; margin-bottom: 8px; }
-#calidades { display: flex; flex-wrap: wrap; gap: 6px; }
-#calidades label { position: relative; font-size: 13px; }
-#calidades input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-#calidades span { display: block; border: 1px solid var(--b); padding: 7px 12px; }
-#calidades label:hover span { text-decoration: underline; text-underline-offset: 4px; }
-#calidades :checked + span { background: var(--b); color: var(--n); }
-#calidades :focus-visible + span { outline: 2px solid var(--b); outline-offset: 2px; }
+.opciones { display: flex; flex-wrap: wrap; gap: 6px; }
+.opciones label { position: relative; font-size: 13px; }
+.opciones input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.opciones span { display: block; border: 1px solid var(--b); padding: 7px 12px; }
+.opciones label:hover span { text-decoration: underline; text-underline-offset: 4px; }
+.opciones :checked + span { background: var(--b); color: var(--n); }
+.opciones :focus-visible + span { outline: 2px solid var(--b); outline-offset: 2px; }
 #ficha .lleno { width: 100%; }
 
 /* miniatura en trama de puntos: solo blanco y negro */
@@ -96,6 +96,13 @@ legend { font-size: 13px; margin-bottom: 8px; }
 .accion:hover, a.accion { background: var(--b); color: var(--n); }
 a.accion:hover { background: var(--n); color: var(--b); }
 .avance { position: absolute !important; left: 0; bottom: 0; height: 7px; background: var(--b); transition: width .4s linear; }
+#carpeta .accion { margin: 0 0 0 10px; }
+#filtro { margin-top: 28px; }
+#filtro input[type=text] { width: 100%; height: 44px; border-right: 1px solid var(--b); }
+#filtro .opciones { margin-top: 6px; }
+#filtro .opciones :not(:checked) + span { background: var(--n); }
+#nada { margin: 14px 0 0; }
+.accion.seguro { background: var(--b); color: var(--n); }
 .pie { margin: 28px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 
 @media (max-width: 780px) {

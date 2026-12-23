@@ -1,11 +1,13 @@
 """Arranque de la versión instalada: la app en su propia ventana, sin consola.
 
-Se cierra sola al cerrar la ventana (si hay descargas en marcha, espera a que acaben).
+Se cierra sola al cerrar la ventana (si hay descargas en marcha, espera a que acaben). Con el atajo de teclado activado
+se queda en segundo plano: cerrar la ventana solo la esconde, y arranca con Windows (--fondo, sin enseñar la ventana).
 yt-dlp se actualiza en segundo plano en una carpeta aparte y se estrena en el siguiente arranque.
 """
 import ctypes
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -71,11 +73,18 @@ def actualizar_motor():
 
 
 class Puente:
-    """Lo que la página puede pedirle a la ventana."""
+    """Lo que la página puede pedirle a la ventana. Con guion bajo, lo que pywebview no debe enseñarle."""
+
+    _ventana = None
 
     def portapapeles(self):
         import portapapeles
         return portapapeles.leer()
+
+    def elegirCarpeta(self, actual):
+        import webview
+        elegida = self._ventana.create_file_dialog(webview.FileDialog.FOLDER, directory=actual)
+        return elegida[0] if elegida else None
 
 
 def ventana_abierta():
@@ -123,7 +132,96 @@ def clic_derecho(ventana):
     ventana.native.browser.webview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
 
 
-def ventana_propia(url):
+class Escritorio:
+    """La ventana y lo que la rodea: esconderse, el atajo y los avisos. Solo en la copia que lleva el servidor."""
+
+    def __init__(self, atomic):
+        self.atomic, self.ventana, self.fondo, self.saliendo = atomic, None, False, False
+
+    def preparar(self, ventana):
+        import fondo
+        self.ventana = ventana
+        self.atajo = fondo.Atajo(self.bajar_copiado)
+        self.icono = fondo.Icono(lambda f: en_la_ventana(ventana, f), self.mostrar, self.salir)
+        self.arranque = fondo.arrancar_con_windows
+        ventana.events.closing += self.al_cerrar
+        self.atomic.poner_atajo, self.atomic.al_acabar = self.poner_atajo, self.avisar_fin
+
+    def al_empezar(self):
+        """Lo llama pywebview cuando la ventana ya existe."""
+        if self.atomic.leer_ajustes()["atajo"] and not self.poner_atajo(True):
+            print("Ctrl+Alt+D lo tiene otro programa", flush=True)
+
+    def poner_atajo(self, si):
+        if si and not self.atajo.poner():
+            return False
+        self.fondo = si
+        self.arranque(si)
+        if si:
+            self.icono.poner()
+        else:
+            self.atajo.quitar()
+            self.icono.quitar()
+        return True
+
+    def al_cerrar(self):
+        apagando = ctypes.windll.user32.GetSystemMetrics(0x2000)  # no estorbar al apagar el ordenador
+        if self.saliendo or apagando or not self.fondo:
+            return True
+        # después de contestar: el hilo de la ventana está esperando esta respuesta
+        threading.Timer(0.05, lambda: en_la_ventana(self.ventana, self.ventana.native.Hide)).start()
+        return False
+
+    def mostrar(self):
+        if not self.ventana or self.ventana.native is None:
+            return False
+
+        def delante():
+            self.ventana.native.Show()
+            self.ventana.native.Activate()
+            traer_delante(self.ventana.native.Handle.ToInt64())
+
+        en_la_ventana(self.ventana, delante)
+        return True
+
+    def salir(self):
+        self.saliendo = True
+        self.icono.quitar()
+        threading.Timer(0.05, lambda: en_la_ventana(self.ventana, self.ventana.native.Close)).start()
+
+    def bajar_copiado(self):
+        import portapapeles
+        a = self.atomic
+        try:
+            urls = list(dict.fromkeys(u for u in re.findall(r"https?://\S+", portapapeles.leer() or "")
+                                      if "tiktok.com/tiktoklite" not in u))[:a.MAX_ENLACES]
+            if not urls:
+                return self.icono.avisar("No hay ningún enlace copiado", "Copia el enlace del vídeo y pulsa otra vez Ctrl+Alt+D.")
+            tanda, calidad = a.uuid.uuid4().hex, a.leer_ajustes()["calidadAtajo"]
+            for u in urls:
+                a.encolar(u, calidad, None, titulo=u[:300], rapida=True, tanda=tanda, atajo=True)
+            self.icono.avisar("Bajando" if len(urls) == 1 else f"Bajando {len(urls)}", "Te aviso cuando esté.")
+        except Exception:
+            traceback.print_exc()
+            self.icono.avisar("No he podido bajarlo", "Abre la app y prueba desde ahí.")
+
+    def avisar_fin(self, trabajo):
+        a = self.atomic
+        with a.cerrojo:
+            tanda = [t for t in a.trabajos.values() if t.get("tanda") == trabajo["tanda"]]
+        if any(t["estado"] in a.ACTIVOS for t in tanda) or trabajo.get("avisado"):
+            return  # cuando acabe el último
+        for t in tanda:
+            t["avisado"] = True
+        mal = [t for t in tanda if t["estado"] == "error"]
+        pegar = " Ya puedes pegarlo con Ctrl+V." if any(t.get("copiado") for t in tanda) else ""
+        if len(tanda) == 1:
+            self.icono.avisar("No se ha podido bajar" if mal else "Listo", mal[0]["error"] if mal else tanda[0]["titulo"] + "." + pegar)
+        else:
+            self.icono.avisar(f"Listos {len(tanda) - len(mal)} de {len(tanda)}", (f"Han fallado {len(mal)}." if mal else "") + pegar)
+
+
+def ventana_propia(url, escritorio=None, escondida=False):
     """Enseña la app en una ventana normal de Windows hasta que se cierre. False si aquí no se puede."""
     try:
         ancho, alto = (ctypes.windll.user32.GetSystemMetrics(n) for n in (0, 1))
@@ -132,25 +230,29 @@ def ventana_propia(url):
         from webview.platforms import winforms
         if not winforms._is_chromium():
             raise RuntimeError("falta WebView2")
-        ventana = webview.create_window(TITULO, url, js_api=Puente(), width=w, height=h,
+        puente = Puente()
+        ventana = webview.create_window(TITULO, url, js_api=puente, hidden=escondida, width=w, height=h,
                                         x=(ancho - w) // 2, y=max(0, (alto - 48 - h) // 2), min_size=(380, 480),
                                         background_color="#000000", text_select=True)
+        puente._ventana = ventana
+        if escritorio:
+            escritorio.preparar(ventana)
         ventana.events.shown += lambda: en_la_ventana(ventana, lambda: titulo_negro(ventana))
         ventana.events.loaded += lambda: en_la_ventana(ventana, lambda: clic_derecho(ventana))
-        webview.start(gui="edgechromium", private_mode=False, storage_path=str(DATOS / "ventana"))
+        webview.start(escritorio and escritorio.al_empezar, gui="edgechromium", private_mode=False, storage_path=str(DATOS / "ventana"))
         return True
     except Exception as e:
         print(f"Sin ventana propia, uso el navegador: {e}", flush=True)
         return False
 
 
-def abrir_ventana(url):
+def abrir_ventana(url, escritorio=None, escondida=False):
     """True si ha sido una ventana propia y ya se ha cerrado."""
     if os.environ.get("ATOMIC_DOWNLOAD_SIN_VENTANA"):
         return False
     if os.name == "nt":
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ID)
-        if ventana_propia(url):
+        if ventana_propia(url, escritorio, escondida):
             return True
     abrir_navegador(url)
     return False
@@ -177,10 +279,56 @@ def ya_abierta(puerto):
         return False
 
 
-def main():
+def pedir_que_se_muestre(puerto):
+    """La app ya está en marcha, quizá escondida: que saque ella su ventana."""
+    if os.name == "nt":
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # si no, Windows no le deja ponerse delante
+    try:
+        abrir = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+        with abrir(urllib.request.Request(f"http://127.0.0.1:{puerto}/api/mostrar", data=b"{}",
+                                          headers={"Content-Type": "application/json"}), timeout=5) as r:
+            return json.load(r)["hecho"]
+    except (OSError, ValueError):
+        return False
+
+
+def main(en_fondo=False):
     elegir_motor()
     sys.path.insert(1, str(AQUI))
     import app as atomic
+    import novedad
+
+    if en_fondo and not atomic.guardados().get("atajo"):
+        return
+    escritorio = Escritorio(atomic)
+    shutil.rmtree(DATOS / "actualizacion", ignore_errors=True)
+
+    @atomic.app.post("/api/mostrar")
+    def mostrar():
+        atomic.request.get_json()
+        if not atomic.es_local():
+            atomic.abort(403)
+        return atomic.jsonify(hecho=escritorio.mostrar())
+
+    @atomic.app.get("/api/novedad")
+    def hay_novedad():
+        nueva = novedad.buscar() if atomic.es_local() else None
+        return atomic.jsonify(nueva and {"version": nueva["version"]})
+
+    @atomic.app.post("/api/novedad")
+    def actualizar():
+        atomic.request.get_json()
+        if not atomic.es_local():
+            atomic.abort(403)
+        nueva = novedad.buscar()
+        if not nueva:
+            raise atomic.ErrorUsuario("Ya tienes la última versión.")
+        try:
+            novedad.instalar(nueva, DATOS / "actualizacion")
+        except (OSError, ValueError) as e:
+            print(f"No se ha podido actualizar: {e}", flush=True)
+            raise atomic.ErrorUsuario("No he podido bajar la versión nueva. Prueba más tarde.")
+        return "", 204
 
     vida = {"quedan": SIN_NOTICIAS}
 
@@ -197,6 +345,8 @@ def main():
 
     for puerto in PUERTOS:
         if ya_abierta(puerto):
+            if en_fondo or pedir_que_se_muestre(puerto):
+                return
             abierta = os.name == "nt" and ventana_abierta()
             if abierta:
                 return traer_delante(abierta)
@@ -213,7 +363,8 @@ def main():
     threading.Thread(target=servidor.run, daemon=True).start()
     threading.Thread(target=actualizar_motor, daemon=True).start()
     print(f"En marcha en el puerto {puerto}", flush=True)
-    if abrir_ventana(f"http://localhost:{puerto}"):
+    if abrir_ventana(f"http://localhost:{puerto}", escritorio, en_fondo):
+        escritorio.ventana = atomic.poner_atajo = atomic.al_acabar = None
         vida["quedan"] = 0
     while vida["quedan"] > 0 or atomic.hay_activos():
         time.sleep(LATIDO)
@@ -232,7 +383,7 @@ if __name__ == "__main__":
     except OSError:
         sys.stdout = sys.stderr = open(os.devnull, "w")
     try:
-        main()
+        main("--fondo" in sys.argv)
     except Exception:
         traceback.print_exc()
         if os.name == "nt" and not os.environ.get("ATOMIC_DOWNLOAD_SIN_VENTANA"):

@@ -254,10 +254,23 @@ function actualizar(e, t) {
     acciones.push(r);
   };
   if (nativo && t.estado === 'listo') boton('Compartir', () => nativo.compartir(t.id));
-  if (t.estado === 'listo' && (nativo || local)) boton('Abrir carpeta', async () => {
+  if (t.estado === 'listo' && (nativo || local)) boton('Carpeta', async () => {
     if (nativo) return nativo.carpeta();
     try { await api(`/api/trabajos/${t.id}/carpeta`, 'POST', {}); } catch (err) { avisar(err.message); }
   });
+  if (t.estado === 'listo' && (nativo || local)) {
+    boton('Borrar', async () => {   // dos toques, que el archivo se va
+      const b = acciones.find(x => x.dataset.borrar);
+      if (!b.classList.contains('seguro')) {
+        b.classList.add('seguro');
+        b.textContent = '¿Seguro?';
+        return setTimeout(() => { b.classList.remove('seguro'); b.textContent = 'Borrar'; }, 3000);
+      }
+      try { await api(`/api/trabajos/${t.id}/borrar`, 'POST', {}); await refrescar(); } catch (err) { avisar(err.message); }
+    });
+    acciones.at(-1).dataset.borrar = 1;
+    acciones.at(-1).title = 'Borra el archivo';
+  }
   if (t.estado === 'esperando') boton('Bajar ya', async () => {
     try { await api(`/api/trabajos/${t.id}/ya`, 'POST'); await refrescar(); } catch (err) { avisar(err.message); }
   });
@@ -275,6 +288,7 @@ function actualizar(e, t) {
   b.type = 'button';
   b.className = 'accion';
   b.textContent = activo ? 'Cancelar' : 'Quitar';
+  if (t.estado === 'listo') b.title = 'Lo quita de aquí, pero el archivo se queda';
   b.onclick = async () => {
     try { await api('/api/trabajos/' + t.id, 'DELETE'); await refrescar(); } catch (err) { avisar(err.message); }
   };
@@ -285,7 +299,13 @@ async function mirarNovedad() {
   const n = await api('/api/novedad').catch(() => null);
   if (!n) return;
   $('novedad').firstElementChild.textContent = `Hay versión nueva: ${n.version}`;
-  $('novedad').lastElementChild.onclick = () => nativo.actualizar(n.url);
+  $('novedad').lastElementChild.onclick = async ev => {
+    if (nativo) return nativo.actualizar(n.url);
+    const b = ev.currentTarget;
+    b.disabled = true; b.textContent = 'Bajando…';
+    try { await api('/api/novedad', 'POST', {}); b.textContent = 'Abriendo…'; }
+    catch (e) { avisar(e.message); b.disabled = false; b.textContent = 'Actualizar'; }
+  };
   $('novedad').hidden = false;
 }
 
@@ -297,11 +317,56 @@ async function cargarAjustes() {
   $('copiar').checked = !!a.copiar;
   $('ajustesMovil').hidden = !nativo;
   $('ajusteCopiar').hidden = a.copiar == null;
+  $('ajusteAtajo').hidden = a.atajo == null;
+  $('atajo').checked = !!a.atajo;
+  $('detalleAtajo').hidden = !a.atajo;
+  $('calidadAtajo').value = a.calidadAtajo ?? '1080';
   $('ajustes').hidden = !nativo && a.copiar == null;
-  $('ajustes').open = !nativo;   // en el PC solo hay una casilla: a la vista
+  $('ajustes').open = !nativo;   // en el PC son pocos: a la vista
 }
-$('ajustes').addEventListener('change', () =>
-  api('/api/ajustes', 'POST', nativo ? { rapida: $('rapida').value, soloWifi: $('soloWifi').checked } : { copiar: $('copiar').checked }).catch(e => avisar(e.message)));
+$('ajustes').addEventListener('change', async ev => {
+  const e = ev.target;
+  try {
+    await api('/api/ajustes', 'POST', nativo ? { rapida: $('rapida').value, soloWifi: $('soloWifi').checked }
+      : { [e.id]: e.type === 'checkbox' ? e.checked : e.value });
+    avisar();
+  } catch (err) { avisar(err.message); }
+  if (!nativo) cargarAjustes().catch(() => {});   // lo que haya quedado de verdad
+});
+
+function pintarCarpeta(ruta) {
+  $('carpeta').firstElementChild.textContent = 'Se guarda en ' + ruta;
+  $('cambiarCarpeta').hidden = nativo || !local;
+  $('carpeta').hidden = false;
+  $('cambiarCarpeta').onclick = async () => {
+    try {
+      const nueva = ventana()?.elegirCarpeta ? await ventana().elegirCarpeta(ruta) : prompt('¿En qué carpeta los guardo?', ruta);
+      if (!nueva || nueva === ruta) return;
+      await api('/api/ajustes', 'POST', { carpeta: nueva });
+      avisar();
+      pintarCarpeta((await api('/api/config')).carpeta);
+    } catch (e) { avisar(e.message); }
+  };
+}
+
+// ---- buscar en el muro ----
+const llano = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();   // sin tildes ni mayúsculas
+let ultimaLista = [];
+function filtrar() {
+  $('filtro').hidden = ultimaLista.length < 2;
+  if ($('filtro').hidden) { $('busca').value = ''; document.querySelector('[name=tipo]').checked = true; }
+  const palabras = llano($('busca').value).split(/\s+/).filter(Boolean);
+  const tipo = document.querySelector('[name=tipo]:checked').value;
+  let quedan = 0;
+  for (const t of ultimaLista) {
+    const titulo = llano(t.titulo), va = (tipo === 'todo' || (t.calidad === 'audio') === (tipo === 'audio'))
+      && palabras.every(p => titulo.includes(p));
+    $('t' + t.id).hidden = !va;
+    quedan += va;
+  }
+  $('nada').hidden = quedan > 0 || $('filtro').hidden;
+}
+$('filtro').addEventListener('input', filtrar);
 
 async function refrescar() {
   clearTimeout(temporizador);
@@ -316,6 +381,8 @@ async function refrescar() {
     if (!e) caja.prepend(e = casilla(t));
     actualizar(e, t);
   }
+  ultimaLista = lista;
+  filtrar();
   const activos = lista.some(t => !['listo', 'error', 'cancelado'].includes(t.estado));
   temporizador = setTimeout(refrescar, activos ? 700 : 5000);
 }
@@ -324,10 +391,10 @@ api('/api/config').then(c => {
   local = c.local;
   $('sesion').hidden = !local;
   $('cuentas').hidden = !nativo;
-  if (nativo) { pintarCuentas(); mirarNovedad(); }
+  if (nativo) pintarCuentas();
+  if (nativo || local) { mirarNovedad(); setInterval(mirarNovedad, 6 * 3600e3); }
   if (nativo || local) cargarAjustes().catch(e => avisar(e.message));
-  $('carpeta').firstElementChild.textContent = 'Se guarda en ' + c.carpeta;
-  $('carpeta').hidden = false;
+  pintarCarpeta(c.carpeta);
 }).catch(e => avisar(e.message)).then(refrescar);
 
 // Encaja las casillas con las cruces del fondo

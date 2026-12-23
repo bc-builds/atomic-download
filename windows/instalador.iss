@@ -1,6 +1,6 @@
 ; Instalador de Windows (Inno Setup). Lo compila .github/workflows/windows.yml
 #ifndef Version
-  #define Version "1.8"
+  #define Version "1.9"
 #endif
 
 [Setup]
@@ -44,6 +44,10 @@ Source: "..\paquete\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
 [Icons]
 Name: "{autoprograms}\Atomic Download"; Filename: "{app}\python\Atomic Download.exe"; Parameters: "-I ""{app}\escritorio.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icono.ico"; AppUserModelID: "AtomicDownload.App"
 Name: "{autodesktop}\Atomic Download"; Filename: "{app}\python\Atomic Download.exe"; Parameters: "-I ""{app}\escritorio.py"""; WorkingDir: "{app}"; IconFilename: "{app}\icono.ico"; AppUserModelID: "AtomicDownload.App"; Check: QuiereIcono
+
+[Registry]
+; el arranque con Windows lo pone la app si activas el atajo; aquí solo se borra al desinstalar
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Atomic Download"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
 Filename: "{app}\python\Atomic Download.exe"; Parameters: "-I ""{app}\escritorio.py"""; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Atomic Download}"; Flags: nowait postinstall skipifsilent

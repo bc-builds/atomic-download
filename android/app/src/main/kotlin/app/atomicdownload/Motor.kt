@@ -215,6 +215,7 @@ object Motor {
             ruta == "/api/trabajos" -> crear(datos).json()
             ruta == "/api/varios" -> { varios(datos); null }
             ruta.endsWith("/reintentar") -> reintentar(ruta.split('/')[3]).json()
+            ruta.endsWith("/borrar") -> { borrar(ruta.split('/')[3]); null }
             ruta.endsWith("/ya") -> { synchronized(trabajos) { trabajos[ruta.split('/')[3]] }?.conDatos = true; despertar(); null }
             ruta == "/api/novedad" -> Novedad.buscar()
             ruta == "/api/ajustes" && metodo == "GET" -> Ajustes.json(ctx)
@@ -397,6 +398,19 @@ object Motor {
         }
         lanzar(t)
         return t
+    }
+
+    /** Borra los archivos del móvil y los quita del muro. */
+    private fun borrar(id: String) {
+        val t = synchronized(trabajos) { trabajos[id] }?.takeIf { it.estado == "listo" }
+            ?: throw ErrorUsuario("Esa descarga ya no está.")
+        for ((_, uri) in t.archivos) try {
+            ctx.contentResolver.delete(uri, null, null)
+        } catch (e: SecurityException) {  // la app se reinstaló y ya no es suyo
+            throw ErrorUsuario("Android no me deja borrarlo. Bórralo desde la galería.")
+        }
+        quitar(id)
+        quitarBorrados()  // el mismo archivo puede estar dos veces
     }
 
     /** Cancela si está en marcha y lo quita del muro. El archivo ya bajado no se borra. */
