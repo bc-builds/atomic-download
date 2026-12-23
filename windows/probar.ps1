@@ -106,7 +106,11 @@ try {
   Api ajustes @{ carpeta = "$env:USERPROFILE\Videos\Otra carpeta" }
   [Windows.Forms.Clipboard]::SetText("mira http://127.0.0.1:9123/$([uri]::EscapeDataString($mp4))")
   Atajo
-  Start-Sleep 1; Captura '8-aviso-a'
+  Start-Sleep 2; Captura '8-aviso-a'
+  Write-Host "copiado: $([Windows.Forms.Clipboard]::GetText())"
+  try { Write-Host "web de prueba: $((Invoke-WebRequest "http://127.0.0.1:9123/$([uri]::EscapeDataString($mp4))" -Method Head).StatusCode)" } catch { Write-Host "web de prueba: $_" }
+  Start-Sleep 6
+  Write-Host (Lista | Where-Object { $_.atajo } | ConvertTo-Json -Depth 4)
   Esperar 'el atajo baja el enlace copiado' 60 { @(Lista | Where-Object { $_.atajo -and $_.estado -eq 'listo' }).Count -eq 1 }
   Start-Sleep 1; Captura '8-aviso-b'
   $t = Lista | Where-Object { $_.atajo }

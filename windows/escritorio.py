@@ -195,6 +195,7 @@ class Escritorio:
         try:
             urls = list(dict.fromkeys(u for u in re.findall(r"https?://\S+", portapapeles.leer() or "")
                                       if "tiktok.com/tiktoklite" not in u))[:a.MAX_ENLACES]
+            print(f"Atajo: {len(urls)} enlaces", flush=True)
             if not urls:
                 return self.icono.avisar("No hay ningún enlace copiado", "Copia el enlace del vídeo y pulsa otra vez Ctrl+Alt+D.")
             tanda, calidad = a.uuid.uuid4().hex, a.leer_ajustes()["calidadAtajo"]
