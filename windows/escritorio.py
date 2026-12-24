@@ -363,6 +363,28 @@ def main(en_fondo=False):
         sola = nueva and actualizador.intentos(nueva["version"]) < actualizador.INTENTOS
         return atomic.jsonify(nueva and {"version": nueva["version"], "sola": sola})
 
+    @atomic.app.post("/api/novedad/buscar")
+    def buscar_novedad():
+        """El botón de Ajustes: mira ahora mismo, dice si no ha podido y la va bajando."""
+        atomic.request.get_json()
+        if not atomic.es_local():
+            atomic.abort(403)
+        try:
+            nueva = novedad.buscar(estricto=True)
+        except (OSError, ValueError) as e:
+            raise atomic.ErrorUsuario("No he podido mirarlo. ¿Tienes internet?") from e
+
+        def bajar():
+            try:
+                actualizador.preparar()
+            except (OSError, ValueError) as e:
+                print(f"Sin poder bajar la versión nueva: {e}", flush=True)
+
+        if nueva:
+            threading.Thread(target=bajar, daemon=True).start()
+        sola = nueva and actualizador.intentos(nueva["version"]) < actualizador.INTENTOS
+        return atomic.jsonify(nueva and {"version": nueva["version"], "sola": sola})
+
     @atomic.app.post("/api/novedad")
     def actualizar():
         atomic.request.get_json()

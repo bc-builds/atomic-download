@@ -226,6 +226,7 @@ object Motor {
             ruta.endsWith("/reintentar") -> reintentar(ruta.split('/')[3]).json()
             ruta.endsWith("/borrar") -> { borrar(ruta.split('/')[3]); null }
             ruta.endsWith("/ya") -> { synchronized(trabajos) { trabajos[ruta.split('/')[3]] }?.conDatos = true; despertar(); null }
+            ruta == "/api/novedad/buscar" -> Novedad.buscar(estricto = true)
             ruta == "/api/novedad" -> Novedad.buscar()
             ruta == "/api/ajustes" && metodo == "GET" -> Ajustes.json(ctx)
             ruta == "/api/ajustes" -> { Ajustes.guardar(ctx, datos); cambiaRed(); null }

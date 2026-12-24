@@ -213,6 +213,13 @@ try {
   Esperar 'sale al abrirla' 15 { Ventana }
   Start-Sleep 5; Captura '9-novedad'
   if ((Invoke-RestMethod http://127.0.0.1:8765/api/novedad).version -ne '99.0.1') { throw 'No ve la version nueva' }
+  $b = Invoke-RestMethod http://127.0.0.1:8765/api/novedad/buscar -Method Post -ContentType application/json -Body '{}'
+  if ($b.version -ne '99.0.1' -or -not $b.sola) { throw "Buscar actualizacion: $b" }
+  Rename-Item "$falsa\lista.json" fuera.json
+  $dicho = try { Api novedad/buscar @{}; 'nada' } catch { "$_" }
+  Rename-Item "$falsa\fuera.json" lista.json
+  if ($dicho -notlike '*No he podido mirarlo*') { throw "Sin poder buscar dice: $dicho" }
+  Write-Host 'ok: el boton de buscar actualizacion'
   Api novedad @{}
   Esperar 'actualizar abre el instalador nuevo' 30 { Asistente }
   Start-Sleep 2; Intro

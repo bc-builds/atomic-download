@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let local = false, atomicSub = false, version = '', video = null, temporizador;
+let local = false, atomicSub = false, version = '', numero = '', video = null, temporizador;
 
 // En la app de Android no hay servidor: se habla con Kotlin a través de «Nativo»
 const nativo = window.Nativo, pendientes = new Map();
@@ -359,7 +359,20 @@ function actualizar(e, t) {
 }
 
 async function mirarNovedad() {
-  const n = await api('/api/novedad').catch(() => null);
+  ponerNovedad(await api('/api/novedad').catch(() => null));
+}
+$('buscarNovedad').addEventListener('click', async ev => {
+  const b = ev.currentTarget, dicho = $('ajusteVersion').firstElementChild;
+  b.disabled = true; b.textContent = 'Buscando…';
+  try {
+    const n = await api('/api/novedad/buscar', 'POST', {});
+    ponerNovedad(n);
+    dicho.textContent = n ? `Hay versión nueva: ${n.version}` : `Tienes la última: ${numero}`;
+    if (n) $('novedad').scrollIntoView({ block: 'center' });
+  } catch (e) { dicho.textContent = e.message; }
+  b.disabled = false; b.textContent = 'Buscar actualización';
+});
+function ponerNovedad(n) {
   if (!n) return;
   $('novedad').firstElementChild.textContent = `Hay versión nueva: ${n.version}` + (n.sola ? '. Se instala sola al cerrar' : '');
   $('novedad').lastElementChild.onclick = async ev => {
@@ -527,6 +540,9 @@ async function refrescar() {
 
 api('/api/config').then(c => {
   local = c.local;
+  numero = /^[\d.]+/.exec(c.version)?.[0];   // sin instalar no hay nada que actualizar
+  $('ajusteVersion').hidden = !numero || !(nativo || local);
+  $('ajusteVersion').firstElementChild.textContent = `Versión ${numero}`;
   version = [c.version, c.motor && `yt-dlp ${c.motor}`].filter(Boolean).join(' / ');
   atomicSub = c.atomicSub;
   $('sesion').hidden = !local;

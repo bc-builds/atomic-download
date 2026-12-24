@@ -1,6 +1,7 @@
 // Lo que se cuenta una vez tras actualizar. Las nuevas, arriba y con el número siguiente.
 // «pc» y «movil»: lo que ha cambiado en cada uno; si falta, ahí no se enseña nada.
 const NOVEDADES = [
+  { n: 4, pc: ['Buscar actualización: en Ajustes, abajo del todo.'], movil: ['Buscar actualización: en Ajustes, abajo del todo.'] },
   { n: 3, pc: [
     'Solo un trozo: baja del 0:30 al 0:50 sin bajar el vídeo entero.',
     'Aviso de Windows al terminar, si estás en otra ventana.',

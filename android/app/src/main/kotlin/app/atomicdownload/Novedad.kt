@@ -9,16 +9,18 @@ import java.net.URL
 object Novedad {
     const val WEB = "https://github.com/"
 
-    fun buscar(): JSONObject? {
+    /** estricto: si no se puede mirar, lo dice en vez de callarse. */
+    fun buscar(estricto: Boolean = false): JSONObject? {
         if (BuildConfig.REPOSITORIO.isEmpty()) return null
         val c = URL("https://api.github.com/repos/${BuildConfig.REPOSITORIO}/releases/latest").openConnection() as HttpURLConnection
         val ultima = try {
             c.connectTimeout = 10_000
             c.readTimeout = 10_000
             c.setRequestProperty("Accept", "application/vnd.github+json")
-            if (c.responseCode != 200) return null
+            if (c.responseCode != 200) throw java.io.IOException("GitHub contesta ${c.responseCode}")
             JSONObject(c.inputStream.bufferedReader().readText())
         } catch (e: java.io.IOException) {
+            if (estricto) throw ErrorUsuario("No he podido mirarlo. ¿Tienes internet?")
             return null  // sin red: otra vez será
         } finally {
             c.disconnect()

@@ -48,6 +48,8 @@ select { height: 36px; padding: 0 10px; }
 #nuevo li::before { content: "+ "; }
 .teclas { display: flex; align-items: center; margin: 4px 0; }
 .teclas .accion { margin: 10px 0 0; min-height: 44px; }
+#ajusteVersion { margin-top: 16px; }
+#ajusteVersion .accion { margin: 0 0 0 10px; flex-shrink: 0; }
 dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 24px; border: 1px solid var(--b); background: var(--n); color: var(--b); }
 dialog::backdrop { background: var(--n); }
 dialog video { display: block; width: 100%; max-height: 42vh; margin: 16px 0; border: 1px solid var(--b); background: var(--n); }
