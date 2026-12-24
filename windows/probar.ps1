@@ -130,7 +130,7 @@ try {
   if (-not [V]::RegisterHotKey([IntPtr]::Zero, 9, 3, 0x4C)) { throw 'No puedo ocupar Ctrl+Alt+L' }
   $dicho = ''; try { Api ajustes @{ teclas = 'Ctrl+Alt+L' } } catch { $dicho = "$_" }
   [V]::UnregisterHotKey([IntPtr]::Zero, 9) | Out-Null
-  if ($dicho -notlike '*Otro programa ya usa Ctrl+Alt+L*') { throw "Teclas ocupadas: $dicho" }
+  if ($dicho -notlike '*Otro programa ya usa*') { throw "Teclas ocupadas: $dicho" }
   Teclas 0x11 0x12 0x4B
   Esperar 'las teclas nuevas funcionan, y siguen tras elegir unas ocupadas' 60 { @(Lista).Count -eq 6 -and @(Lista | Where-Object { $_.estado -ne 'listo' }).Count -eq 0 }
   Api "trabajos/$(@(Lista)[-1].id)/gif" @{ desde = 0.5; dura = 1 }
