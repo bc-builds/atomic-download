@@ -2,7 +2,7 @@
 param([string]$Instalador)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type 'using System;using System.Runtime.InteropServices;public class V{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h, int[] r);[DllImport("user32.dll")]public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);}'
+Add-Type 'using System;using System.Runtime.InteropServices;public class V{[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h, int[] r);[DllImport("user32.dll")]public static extern bool RegisterHotKey(IntPtr h, int id, uint m, uint k);[DllImport("user32.dll")]public static extern bool UnregisterHotKey(IntPtr h, int id);[DllImport("user32.dll")]public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);}'
 New-Item -ItemType Directory -Force capturas | Out-Null
 function Captura($n) {
   $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -121,6 +121,25 @@ try {
   $papelera = @((New-Object -ComObject Shell.Application).NameSpace(10).Items() | ForEach-Object { $_.Name })
   if ((Test-Path -LiteralPath $f[0].FullName) -or @(Lista).Count -ne 5 -or -not ($papelera -like 'raro*')) { throw "Borrar: papelera = $papelera" }
   Write-Host 'ok: borrar lo manda a la papelera'
+
+  # --- otras teclas y GIF
+  [Windows.Forms.Clipboard]::SetText("http://127.0.0.1:9123/$([uri]::EscapeDataString($mp4))")
+  Api ajustes @{ teclas = 'Ctrl+Alt+K' }
+  Teclas 0x11 0x12 0x44; Start-Sleep 3
+  if (@(Lista).Count -ne 5) { throw 'Las teclas viejas siguen funcionando' }
+  if (-not [V]::RegisterHotKey([IntPtr]::Zero, 9, 3, 0x4C)) { throw 'No puedo ocupar Ctrl+Alt+L' }
+  $dicho = ''; try { Api ajustes @{ teclas = 'Ctrl+Alt+L' } } catch { $dicho = "$_" }
+  [V]::UnregisterHotKey([IntPtr]::Zero, 9) | Out-Null
+  if ($dicho -notlike '*Otro programa ya usa Ctrl+Alt+L*') { throw "Teclas ocupadas: $dicho" }
+  Teclas 0x11 0x12 0x4B
+  Esperar 'las teclas nuevas funcionan, y siguen tras elegir unas ocupadas' 60 { @(Lista).Count -eq 6 -and @(Lista | Where-Object { $_.estado -ne 'listo' }).Count -eq 0 }
+  Api "trabajos/$(@(Lista)[-1].id)/gif" @{ desde = 0.5; dura = 1 }
+  Esperar 'hace el GIF' 60 { @(Lista).Count -eq 7 -and @(Lista)[-1].estado -eq 'listo' }
+  Start-Sleep 1
+  $c = @([Windows.Forms.Clipboard]::GetFileDropList())
+  if ($c.Count -ne 1 -or $c[0] -notlike '*GIF.gif' -or (Get-Item -LiteralPath $c[0]).Length -lt 1000) { throw "GIF copiado: $c" }
+  Write-Host 'ok: el GIF queda copiado'
+  Api ajustes @{ teclas = 'Ctrl+Alt+D' }
   Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`"" -Wait
   Esperar 'abrirla otra vez saca la escondida' 15 { Ventana }
   if ((Procesos) -ne 1) { throw 'Hay dos copias' }

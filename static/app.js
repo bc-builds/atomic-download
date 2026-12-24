@@ -200,11 +200,12 @@ function textoEstado(t) {
     return [`Bajando ${t.fase}`, t.velocidad && (t.velocidad < 1e6 ? `${Math.ceil(t.velocidad / 1e3)} KB/s` : `${(t.velocidad / 1e6).toFixed(1)} MB/s`),
       t.restante != null && `quedan ${duracion(t.restante)}`].filter(Boolean).join(' / ');
   }
+  if (t.estado === 'procesando' && t.fase === 'gif') return 'Haciendo el GIF…';
   if (t.estado === 'procesando' && t.fase === 'conversión') {
     return t.calidad === 'discord' ? 'Ajustando para que quepa en Discord' : 'Convirtiendo a MP4 para que se vea en todas partes';
   }
   return { 'en cola': 'En cola', esperando: 'Esperando al wifi', preparando: 'Preparando…', procesando: 'Montando archivo…',
-    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', discord: 'para Discord' }[t.calidad] || t.calidad + 'p') + (t.copiado ? ' / copiado, pégalo con Ctrl+V' : ''), cancelado: 'Cancelado', error: t.error }[t.estado];
+    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', gif: 'GIF', discord: 'para Discord' }[t.calidad] || t.calidad + 'p') + (t.copiado ? ' / copiado, pégalo con Ctrl+V' : ''), cancelado: 'Cancelado', error: t.error }[t.estado];
 }
 
 function casilla(t) {
@@ -258,6 +259,7 @@ function actualizar(e, t) {
     if (nativo) return nativo.carpeta();
     try { await api(`/api/trabajos/${t.id}/carpeta`, 'POST', {}); } catch (err) { avisar(err.message); }
   });
+  if (t.estado === 'listo' && !nativo && t.archivos.length === 1 && !['audio', 'gif'].includes(t.calidad)) boton('GIF', () => abrirGif(t));
   if (t.estado === 'listo' && (nativo || local)) {
     boton('Borrar', async () => {   // dos toques, que el archivo se va
       const b = acciones.find(x => x.dataset.borrar);
@@ -321,6 +323,8 @@ async function cargarAjustes() {
   $('atajo').checked = !!a.atajo;
   $('detalleAtajo').hidden = !a.atajo;
   $('calidadAtajo').value = a.calidadAtajo ?? '1080';
+  $('teclas').textContent = a.teclas;
+  $('textoAtajo').textContent = `${a.teclas} baja el enlace copiado, sin abrir la app`;
   $('ajustes').hidden = !nativo && a.copiar == null;
   $('ajustes').open = !nativo;   // en el PC son pocos: a la vista
 }
@@ -368,6 +372,70 @@ function filtrar() {
 }
 $('filtro').addEventListener('input', filtrar);
 
+// Cambiar las teclas del atajo: se pulsa el botón y luego la combinación
+$('teclas').onclick = () => { $('teclas').textContent = 'Pulsa las nuevas…'; $('teclas').dataset.espera = 1; };
+$('teclas').onblur = () => {
+  if ($('teclas').dataset.espera) { delete $('teclas').dataset.espera; cargarAjustes().catch(() => {}); }
+};
+$('teclas').onkeydown = async ev => {
+  if (!$('teclas').dataset.espera || ev.key === 'Tab') return;
+  ev.preventDefault();
+  if (ev.key === 'Escape') return $('teclas').blur();
+  const tecla = /^(?:Key([A-Z])|Digit(\d)|(F(?:[1-9]|1[0-2])))$/.exec(ev.code);
+  if (!tecla) return;   // aún está con Ctrl, Alt o Mayús
+  delete $('teclas').dataset.espera;
+  const teclas = [ev.ctrlKey && 'Ctrl', ev.altKey && 'Alt', ev.shiftKey && 'Mayús', tecla[1] || tecla[2] || tecla[3]].filter(Boolean).join('+');
+  try { await api('/api/ajustes', 'POST', { teclas }); avisar(); } catch (e) { avisar(e.message); }
+  cargarAjustes().catch(() => {});
+};
+
+// ---- GIF de un trozo de un vídeo ya bajado (solo PC) ----
+let paraGif = null;
+const vistaGif = document.querySelector('#gif video');
+function abrirGif(t) {
+  paraGif = t;
+  vistaGif.src = `/api/trabajos/${t.id}/archivo/0?ver=1`;
+  $('desde').value = '0:00';
+  $('gifError').hidden = true;
+  $('gif').showModal();
+}
+$('gif').addEventListener('close', () => { vistaGif.removeAttribute('src'); vistaGif.load(); });   // que suelte el archivo
+$('cerrarGif').onclick = () => $('gif').close();
+$('aqui').onclick = () => {
+  const s = Math.floor(vistaGif.currentTime * 10) / 10;
+  $('desde').value = `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+};
+$('gif').querySelector('form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const fallo = texto => { $('gifError').textContent = texto; $('gifError').hidden = false; };
+  const partes = $('desde').value.trim().replace(',', '.').split(':');
+  if (partes.length > 3 || !partes.every(p => /^\d+(\.\d+)?$/.test(p))) return fallo('Escribe desde qué segundo, por ejemplo 1:30.');
+  const desde = partes.reduce((s, p) => s * 60 + +p, 0);
+  if (vistaGif.duration && desde >= vistaGif.duration) return fallo(`El vídeo dura ${duracion(vistaGif.duration)}.`);
+  try {
+    const t = await api(`/api/trabajos/${paraGif.id}/gif`, 'POST', { desde, dura: +new FormData(ev.target).get('dura') });
+    $('gif').close();
+    await refrescar();
+    $('t' + t.id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) { fallo(e.message); }
+});
+
+// ---- qué hay de nuevo: una vez tras actualizar ----
+function contarNovedades(yaLaUsaba) {
+  const ultima = NOVEDADES[0].n;
+  let vista;
+  try {
+    vista = localStorage.novedades;
+    if (vista == null && !yaLaUsaba) localStorage.novedades = ultima;   // recién instalada: para quien empieza todo es nuevo
+  } catch { return; }
+  if (vista == null) vista = yaLaUsaba ? ultima - 1 : ultima;
+  const lineas = NOVEDADES.filter(x => x.n > vista).slice(0, 3).flatMap(x => x[nativo ? 'movil' : 'pc'] || []);
+  if (!lineas.length || !(nativo || local)) return;
+  $('nuevo').querySelector('ul').replaceChildren(...lineas.map(l => Object.assign(document.createElement('li'), { textContent: l })));
+  $('nuevo').querySelector('button').onclick = () => { localStorage.novedades = ultima; $('nuevo').hidden = true; };
+  $('nuevo').hidden = false;
+}
+
 async function refrescar() {
   clearTimeout(temporizador);
   let lista;
@@ -395,7 +463,7 @@ api('/api/config').then(c => {
   if (nativo || local) { mirarNovedad(); setInterval(mirarNovedad, 6 * 3600e3); }
   if (nativo || local) cargarAjustes().catch(e => avisar(e.message));
   pintarCarpeta(c.carpeta);
-}).catch(e => avisar(e.message)).then(refrescar);
+}).catch(e => avisar(e.message)).then(refrescar).then(() => contarNovedades(ultimaLista.length > 0));
 
 // Encaja las casillas con las cruces del fondo
 function encajar() {

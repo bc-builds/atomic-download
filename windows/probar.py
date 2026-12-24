@@ -51,7 +51,7 @@ def hay_archivos_copiados():
     return bool(ctypes.windll.user32.IsClipboardFormatAvailable(15))
 
 
-assert api("ajustes") == {"copiar": True, "atajo": False, "calidadAtajo": "1080"}
+assert api("ajustes") == {"copiar": True, "atajo": False, "calidadAtajo": "1080", "teclas": "Ctrl+Alt+D"}
 api("ajustes", {"copiar": False})
 info = api("info", {"url": base + "/v.html"})
 assert info["calidades"] == [360], info

@@ -178,17 +178,18 @@ class Escritorio:
     def al_empezar(self):
         """Lo llama pywebview al arrancar. Con el atajo quitado también, para que no quede el arranque con Windows."""
         with self.atomic.cerrojo:  # que no se cruce con un cambio en Ajustes
-            bien = self.poner_atajo(self.atomic.leer_ajustes()["atajo"])
+            a = self.atomic.leer_ajustes()
+            bien = self.poner_atajo(a["atajo"], a["teclas"])
         if not bien:
-            print("Ctrl+Alt+D lo tiene otro programa", flush=True)
+            print(f"{a['teclas']} lo tiene otro programa", flush=True)
 
-    def poner_atajo(self, si):
-        if si and not self.atajo.poner():
+    def poner_atajo(self, si, teclas):
+        if si and not self.atajo.cambiar(teclas):
             return False
         self.fondo = si
         self.arranque(si)
         if si:
-            self.icono.poner()
+            self.icono.poner(teclas)
         else:
             self.atajo.quitar()
             self.icono.quitar()
@@ -231,7 +232,7 @@ class Escritorio:
                                       if "tiktok.com/tiktoklite" not in u))[:a.MAX_ENLACES]
             print(f"Atajo: {len(urls)} enlaces", flush=True)
             if not urls:
-                return self.icono.avisar("No hay ningún enlace copiado", "Copia el enlace del vídeo y pulsa otra vez Ctrl+Alt+D.")
+                return self.icono.avisar("No hay ningún enlace copiado", f"Copia el enlace del vídeo y pulsa otra vez {self.atajo.teclas}.")
             tanda, calidad = a.uuid.uuid4().hex, a.leer_ajustes()["calidadAtajo"]
             for u in urls:
                 a.encolar(u, calidad, None, titulo=u[:300], rapida=True, tanda=tanda, atajo=True)

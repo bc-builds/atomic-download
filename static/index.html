@@ -38,6 +38,11 @@
       </details>
     </form>
     <div id="novedad" hidden><span class="banda"></span><button type="button" class="accion">Actualizar</button></div>
+    <div id="nuevo" role="status" hidden>
+      <h2>Novedades</h2>
+      <ul></ul>
+      <button type="button" class="accion">Vale</button>
+    </div>
     <div id="aviso" role="alert" hidden><span class="banda"></span><button type="button" class="accion" id="entrar" hidden></button></div>
 
     <div id="ficha" hidden>
@@ -69,9 +74,10 @@
       </div>
       <label class="marca" id="ajusteCopiar" hidden><input type="checkbox" id="copiar"><span>Copiar el vídeo al terminar, para pegarlo con Ctrl+V</span></label>
       <div id="ajusteAtajo" hidden>
-        <label class="marca"><input type="checkbox" id="atajo"><span>Ctrl+Alt+D baja el enlace copiado, sin abrir la app</span></label>
+        <label class="marca"><input type="checkbox" id="atajo"><span id="textoAtajo"></span></label>
         <div id="detalleAtajo" hidden>
           <p><span class="banda">Se queda junto al reloj y arranca con Windows. Para cerrarla del todo: clic derecho en su icono, Salir.</span></p>
+          <div class="teclas"><label for="teclas">Teclas</label><button type="button" class="accion" id="teclas"></button></div>
           <label for="calidadAtajo">Calidad del atajo</label>
           <select id="calidadAtajo">
             <option value="max">Máxima</option>
@@ -103,6 +109,30 @@
 
   <section id="descargas" aria-label="Descargas"></section>
 </main>
+<dialog id="gif" aria-labelledby="gifTitulo">
+  <form method="dialog">
+    <h2 id="gifTitulo">Hacer un GIF</h2>
+    <video controls muted playsinline preload="metadata"></video>
+    <label for="desde">Empieza en</label>
+    <div class="fila">
+      <input id="desde" type="text" inputmode="text" autocomplete="off" value="0:00">
+      <button type="button" class="accion" id="aqui">Donde está el vídeo</button>
+    </div>
+    <fieldset>
+      <legend>Dura</legend>
+      <div class="opciones">
+        <label><input type="radio" name="dura" value="3"><span>3 s</span></label>
+        <label><input type="radio" name="dura" value="5" checked><span>5 s</span></label>
+        <label><input type="radio" name="dura" value="10"><span>10 s</span></label>
+        <label><input type="radio" name="dura" value="15"><span>15 s</span></label>
+      </div>
+    </fieldset>
+    <p id="gifError" role="alert" hidden></p>
+    <button class="lleno" id="hacerGif">Hacer GIF ↓</button>
+    <button type="button" class="accion" id="cerrarGif">Cerrar</button>
+  </form>
+</dialog>
+<script src="/static/novedades.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

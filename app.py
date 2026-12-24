@@ -25,7 +25,7 @@ from yt_dlp.utils import DownloadCancelled, PostProcessingError
 import portapapeles
 
 sys.path.append(str(Path(__file__).resolve().parent / "complementos"))
-from yt_dlp_plugins.postprocessor.compatible import MAX_LIMITE, CompatiblePP  # noqa: E402
+from yt_dlp_plugins.postprocessor.compatible import MAX_LIMITE, SIN_CONSOLA, CompatiblePP  # noqa: E402
 
 CARPETA = Path(os.environ.get("ATOMIC_DOWNLOAD_CARPETA", Path.home() / "Downloads" / "Atomic Download"))
 HISTORIAL = Path(os.environ.get("ATOMIC_DOWNLOAD_HISTORIAL", Path.home() / ".atomic-download" / "historial.json"))
@@ -38,6 +38,8 @@ MAX_LISTA = 50
 MAX_RAPIDA = 10
 MAX_ENLACES = 50
 LIMITE_DISCORD = 9_500_000  # deja 10 MB en las cuentas gratis
+MAX_GIF = 15  # segundos
+TAMANOS_GIF = [(540, 15), (480, 12), (400, 12), (320, 10), (240, 8), (160, 8)]  # lado largo y fotogramas por segundo
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 pool = ThreadPoolExecutor(max_workers=3)
@@ -45,7 +47,7 @@ trabajos: dict[str, dict] = {}
 cerrojo = threading.RLock()
 cerrando = threading.Event()
 # Los pone la versión instalada (windows/escritorio.py)
-poner_atajo = None      # poner_atajo(sí o no): False si no se ha podido
+poner_atajo = None      # poner_atajo(sí o no, teclas): False si no se ha podido
 al_acabar = None        # al_acabar(trabajo), para las descargas hechas con el atajo
 
 
@@ -107,6 +109,7 @@ def leer_ajustes():
         "copiar": a.get("copiar", True) if portapapeles.DISPONIBLE else None,
         "atajo": a.get("atajo", False) if poner_atajo else None,
         "calidadAtajo": a.get("calidadAtajo", "1080"),
+        "teclas": a.get("teclas", "Ctrl+Alt+D"),
     }
 
 
@@ -347,6 +350,63 @@ def descargar(trabajo):
         avisar_atajo(trabajo)
 
 
+def hacer_gif(trabajo):
+    """Un trozo de un vídeo ya bajado, en GIF. Se achica hasta que quepa en Discord."""
+    g, temporal = trabajo["gif"], None
+    if trabajo["cancelar"]:
+        return
+    try:
+        trabajo.update(estado="procesando", fase="gif")
+        if not os.path.isfile(g["origen"]):
+            raise ErrorUsuario("El vídeo ya no está: lo has movido o borrado.")
+        carpeta = destino()
+        try:
+            carpeta.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            raise ErrorUsuario(f"No encuentro la carpeta {carpeta}. ¿Está conectado el disco?")
+        temporal = carpeta / f".tmp-{uuid.uuid4().hex}"
+        temporal.mkdir()
+        salida = temporal / "s.gif"
+        cabe = float("inf")  # lo que pesa va más o menos con píxeles por segundo
+        for lado, fps in TAMANOS_GIF:
+            if lado * lado * fps > cabe and (lado, fps) != TAMANOS_GIF[-1]:
+                continue
+            filtro = (f"fps={fps},scale='if(gte(iw,ih),min({lado},iw),-2)':'if(gte(iw,ih),-2,min({lado},ih))':flags=lanczos,"
+                      "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle")
+            orden = [opciones_base(None)["ffmpeg_location"], "-v", "error", "-y", "-nostdin", "-ss", str(g["desde"]),
+                     "-t", str(g["dura"]), "-i", g["origen"], "-an", "-sn", "-vf", filtro, "-loop", "0", str(salida)]
+            with subprocess.Popen(orden, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  **SIN_CONSOLA) as p:
+                while p.poll() is None:
+                    if trabajo["cancelar"] or cerrando.wait(0.1):
+                        p.kill()
+            if trabajo["cancelar"]:
+                return
+            if p.returncode or not salida.is_file() or salida.stat().st_size < 100:
+                raise ErrorUsuario("No he podido hacer el GIF. ¿Llega el vídeo hasta ese segundo?")
+            if salida.stat().st_size <= LIMITE_DISCORD:
+                break
+            cabe = lado * lado * fps * LIMITE_DISCORD / salida.stat().st_size
+        nombre = Path(g["origen"]).stem
+        with cerrojo:  # dos a la vez no se pisan
+            n = 1
+            while (final := carpeta / f"{nombre} GIF{f' {n}' if n > 1 else ''}.gif").exists():
+                n += 1
+            salida.replace(final)
+        copiar_al_terminar(trabajo, [str(final)])
+        trabajo.update(archivos=[str(final)], porcentaje=100, estado="listo")
+    except Exception as e:
+        trabajo.update(estado="error", error=mensaje_error(e))
+    finally:
+        if temporal:
+            shutil.rmtree(temporal, ignore_errors=True)
+        guardar()
+
+
+def lanzar(trabajo):
+    pool.submit(hacer_gif if trabajo.get("gif") else descargar, trabajo)
+
+
 def avisar_atajo(trabajo):
     if al_acabar and trabajo.get("atajo") and not trabajo["cancelar"]:
         try:
@@ -441,21 +501,35 @@ def cambiar_ajustes():
     datos = request.get_json()
     if not es_local():
         abort(403)
-    if not isinstance(datos, dict) or not datos.keys() <= {"copiar", "atajo", "calidadAtajo", "carpeta"} \
+    if not isinstance(datos, dict) or not datos.keys() <= {"copiar", "atajo", "calidadAtajo", "teclas", "carpeta"} \
             or not all(isinstance(datos[k], bool) for k in ("copiar", "atajo") if k in datos):
         raise ErrorUsuario("Petición incorrecta.")
     if "calidadAtajo" in datos:
         datos["calidadAtajo"] = leer_calidad({"calidad": datos["calidadAtajo"]})
+    if "teclas" in datos:
+        datos["teclas"] = comprobar_teclas(datos["teclas"])
     if "carpeta" in datos:
         datos["carpeta"] = comprobar_carpeta(datos["carpeta"])
     with cerrojo:
-        if "atajo" in datos and poner_atajo and not poner_atajo(datos["atajo"]):
-            raise ErrorUsuario("Otro programa ya usa Ctrl+Alt+D. Ciérralo y prueba otra vez.")
+        if poner_atajo and datos.keys() & {"atajo", "teclas"}:
+            quedan = {**leer_ajustes(), **datos}
+            if not poner_atajo(quedan["atajo"], quedan["teclas"]):
+                raise ErrorUsuario(f"Otro programa ya usa {quedan['teclas']}. Elige otras teclas en Ajustes.")
         AJUSTES.parent.mkdir(parents=True, exist_ok=True)
         tmp = AJUSTES.with_suffix(".tmp")
         tmp.write_text(json.dumps({**guardados(), **datos}, ensure_ascii=False), encoding="utf-8")
         tmp.replace(AJUSTES)
     return "", 204
+
+
+def comprobar_teclas(teclas):
+    """Dos de Ctrl, Alt y Mayús más una letra, número o F1-F12. Con menos se pisarían atajos de cualquier programa."""
+    m = re.fullmatch(r"(Ctrl\+)?(Alt\+)?(Mayús\+)?([A-Z0-9]|F[1-9]|F1[0-2])", str(teclas))
+    if not m or sum(map(bool, m.groups()[:3])) < 2:
+        raise ErrorUsuario("Usa al menos dos de Ctrl, Alt y Mayús, más una letra, un número o F1-F12.")
+    if m[1] and m[2] and not m[3] and m[4] in "E123456":  # es AltGr: € | @ # ~ ¬
+        raise ErrorUsuario("Con esas teclas se escriben símbolos como @ o €. Elige otras.")
+    return m[0]
 
 
 def comprobar_carpeta(ruta):
@@ -525,8 +599,32 @@ def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=
         }
         trabajos[t["id"]] = t
         guardar()
-    pool.submit(descargar, t)
+    lanzar(t)
     return t
+
+
+@app.post("/api/trabajos/<id>/gif")
+def crear_gif(id):
+    datos = request.get_json()
+    try:
+        desde, dura = float(datos["desde"]), float(datos["dura"])
+    except (KeyError, TypeError, ValueError):
+        raise ErrorUsuario("Escribe desde qué segundo, por ejemplo 1:30.")
+    if not 0 <= desde < 1e6 or not 0.5 <= dura <= MAX_GIF:
+        raise ErrorUsuario(f"El GIF puede durar como mucho {MAX_GIF} segundos.")
+    with cerrojo:
+        o = trabajos.get(id)
+        if not o or o["estado"] != "listo" or o["calidad"] in ("audio", "gif") or not o["archivos"]:
+            raise ErrorUsuario("Ese vídeo ya no está.")
+        t = {
+            **o, "id": uuid.uuid4().hex, "calidad": "gif", "gif": {"origen": o["archivos"][0], "desde": desde, "dura": dura},
+            "cantidad": 1, "rapida": False, "tanda": None, "copiado": False, "atajo": False,
+            "estado": "en cola", "fase": None, "porcentaje": None, "error": None, "archivos": [], "cancelar": False,
+        }
+        trabajos[t["id"]] = t
+        guardar()
+    lanzar(t)
+    return jsonify(publico(t)), 201
 
 
 @app.post("/api/trabajos/<id>/reintentar")
@@ -544,7 +642,7 @@ def reintentar(id):
         t.update(estado="en cola", error=None, fase=None, porcentaje=None, velocidad=None, restante=None,
                  navegador=navegador or t["navegador"])
         guardar()
-    pool.submit(descargar, t)
+    lanzar(t)
     return jsonify(publico(t))
 
 

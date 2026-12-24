@@ -16,6 +16,8 @@ artista y carátula.
 Los vídeos quedan en MP4 con H.264 y AAC, para que Discord, WhatsApp y demás los enseñen con reproductor; si la web los da
 en otro formato se convierten solos (`complementos/`). Por encima de 1080p se deja el códec original.
 
+En el ordenador, **GIF** saca un trozo de hasta 15 segundos de un vídeo ya bajado, de menos de 10 MB.
+
 «Para Discord» ajusta además el vídeo para que pese menos de 10 MB, el límite de las cuentas gratis (hasta 8 minutos).
 
 En Windows, lo que acaba de bajar se queda copiado: en Discord basta con Ctrl+V. Se quita en Ajustes.
@@ -39,7 +41,7 @@ Se abre en http://localhost:8765 y los vídeos van a `Descargas/Atomic Download`
 El historial se guarda en `.atomic-download`, en tu carpeta de usuario.
 
 En la versión instalada, **Ajustes** permite además:
-- **Ctrl+Alt+D** baja el enlace copiado sin abrir la app. Con el atajo activado se queda junto al reloj y arranca con Windows.
+- **Ctrl+Alt+D** (u otras teclas) baja el enlace copiado sin abrir la app. Con el atajo activado se queda junto al reloj y arranca con Windows.
 - **Cambiar carpeta** elige dónde se guardan los vídeos.
 
 Las versiones nuevas se bajan e instalan solas al cerrar la app, o cuando está escondida junto al reloj y sin descargas.

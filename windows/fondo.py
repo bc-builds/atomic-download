@@ -12,20 +12,33 @@ NOMBRE = "Atomic Download"  # el mismo valor que borra el desinstalador (instala
 
 
 class Atajo:
-    """Ctrl+Alt+D en cualquier programa. Windows lo avisa por la cola de mensajes del hilo que lo pide."""
+    """Unas teclas que valen en cualquier programa. Windows lo avisa por la cola de mensajes del hilo que lo pide."""
 
     def __init__(self, al_pulsar):
-        self.al_pulsar, self.hilo, self.numero = al_pulsar, None, None
+        self.al_pulsar, self.hilo, self.numero, self.teclas = al_pulsar, None, None, None
 
-    def poner(self):
-        if self.hilo:
+    def cambiar(self, teclas):
+        """Pone estas teclas. Si las tiene otro programa, se quedan las que hubiera y devuelve False."""
+        if self.hilo and teclas == self.teclas:
             return True
+        antes = self.teclas if self.hilo else None
+        self.quitar()
+        if self.poner(teclas):
+            return True
+        if antes:
+            self.poner(antes)
+        return False
+
+    def poner(self, teclas):
+        *modos, tecla = teclas.split("+")
+        modo = 0x4000 | sum({"Alt": 1, "Ctrl": 2, "Mayús": 4}[m] for m in modos)  # 0x4000: sin repetir
+        codigo = ord(tecla) if len(tecla) == 1 else 0x6F + int(tecla[1:])  # F1 es 0x70
         listo, bien = threading.Event(), []
 
         def escuchar():
             user = ctypes.windll.user32
             self.numero = ctypes.windll.kernel32.GetCurrentThreadId()
-            bien.append(bool(user.RegisterHotKey(None, 1, 0x0001 | 0x0002 | 0x4000, ord("D"))))  # Alt, Ctrl, sin repetir
+            bien.append(bool(user.RegisterHotKey(None, 1, modo, codigo)))
             listo.set()
             if not bien[0]:
                 return
@@ -38,7 +51,7 @@ class Atajo:
         hilo = threading.Thread(target=escuchar, daemon=True)
         hilo.start()
         listo.wait()
-        self.hilo = hilo if bien[0] else None
+        self.hilo, self.teclas = (hilo, teclas) if bien[0] else (None, None)
         return bien[0]
 
     def quitar(self):
@@ -54,17 +67,18 @@ class Icono:
     def __init__(self, hacer, mostrar, salir):
         self.hacer, self.mostrar, self.salir, self.icono = hacer, mostrar, salir, None
 
-    def poner(self):
+    def poner(self, teclas):
         def crear():
             from System.Drawing import Icon
             from System.Windows.Forms import ContextMenuStrip, MouseButtons, NotifyIcon
             if self.icono:
+                self.icono.Text = f"Atomic Download / {teclas}"
                 return
             menu = ContextMenuStrip()
             menu.Items.Add("Abrir").Click += lambda *_: self.mostrar()
             menu.Items.Add("Salir").Click += lambda *_: self.salir()
             i = NotifyIcon()
-            i.Icon, i.Text, i.ContextMenuStrip = Icon(str(AQUI / "icono.ico")), "Atomic Download / Ctrl+Alt+D", menu
+            i.Icon, i.Text, i.ContextMenuStrip = Icon(str(AQUI / "icono.ico")), f"Atomic Download / {teclas}", menu
             i.MouseClick += lambda _, e: self.mostrar() if e.Button == MouseButtons.Left else None
             i.BalloonTipClicked += lambda *_: self.mostrar()
             i.Visible = True
