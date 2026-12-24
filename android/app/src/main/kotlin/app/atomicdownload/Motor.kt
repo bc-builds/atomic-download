@@ -92,6 +92,7 @@ object Motor {
     private const val TAG = "Atomic Download"
     const val CARPETA = "Download/Atomic Download"
     private const val MAX_LISTA = 50
+    private const val MAX_BUSCAR = 20
     private const val MAX_HISTORIAL = 200
     private const val MAX_RAPIDA = 10
     private const val MAX_ENLACES = 50
@@ -218,6 +219,7 @@ object Motor {
             ruta == "/api/config" -> JSONObject().put("carpeta", "Descargas/Atomic Download").put("android", true)
                 .put("version", "${BuildConfig.VERSION_NAME} Android ${android.os.Build.VERSION.RELEASE}")
                 .put("motor", YoutubeDL.versionName(ctx) ?: JSONObject.NULL)
+            ruta == "/api/buscar" -> buscar(datos.optString("texto"))
             ruta == "/api/info" -> analizar(leerUrl(datos))
             ruta == "/api/trabajos" && metodo == "GET" ->
                 synchronized(trabajos) { JSONArray(trabajos.values.map { it.json() }) }
@@ -292,6 +294,29 @@ object Motor {
         } finally {
             cookies?.delete()
         }
+    }
+
+    private fun buscar(escrito: String): JSONArray {
+        val texto = escrito.trim().replace(Regex("\\s+"), " ").take(200)
+        if (texto.isEmpty()) throw ErrorUsuario("Escribe qué quieres buscar.")
+        val info = try {
+            val salida = cerrojo.read {
+                ejecutar(peticion("ytsearch$MAX_BUSCAR:$texto").addOption("--flat-playlist").addOption("--dump-single-json"))
+            }
+            JSONObject(salida.lineSequence().first { it.startsWith("{") })
+        } catch (e: ErrorUsuario) {
+            throw e
+        } catch (e: Exception) {
+            throw explicar(e, "https://www.youtube.com/")
+        }
+        return JSONArray(info.optJSONArray("entries")?.objetos().orEmpty().filter { it.optString("id").isNotEmpty() }.map { e ->
+            fun dato(vararg claves: String) = claves.firstOrNull { !e.isNull(it) }?.let { e.get(it) } ?: JSONObject.NULL
+            JSONObject().put("url", "https://www.youtube.com/watch?v=${e.getString("id")}")
+                .put("titulo", dato("title", "id")).put("autor", dato("channel", "uploader"))
+                .put("duracion", dato("duration")).put("visitas", dato("view_count"))
+                .put("directo", e.optString("live_status") == "is_live")
+                .put("miniatura", "https://i.ytimg.com/vi/${e.getString("id")}/mqdefault.jpg")
+        })
     }
 
     private fun analizar(url: String): JSONObject {

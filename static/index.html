@@ -15,10 +15,10 @@
   <h1><span class="banda">Pega el<br>enlace</span><span class="cursor" aria-hidden="true"></span></h1>
   <div class="caja">
     <form id="buscar">
-      <label for="url"><span class="banda">YouTube, TikTok, Instagram, X, Twitch y muchas más. Uno o varios enlaces.</span></label>
+      <label for="url"><span class="banda">Pega uno o varios enlaces de YouTube, TikTok, Instagram, X, Twitch y muchas más. O escribe para buscar en YouTube.</span></label>
       <div class="fila">
-        <input id="url" type="text" inputmode="url" autocomplete="off" autocapitalize="off"
-               spellcheck="false" placeholder="https://" required autofocus>
+        <input id="url" type="text" enterkeyhint="search" autocomplete="off" autocapitalize="off"
+               spellcheck="false" placeholder="Enlace o búsqueda" required autofocus>
         <button id="analizar" class="lleno">Buscar</button>
       </div>
       <details id="sesion" hidden>
@@ -65,6 +65,10 @@
         <button class="lleno" id="descargar">Descargar ↓</button>
       </form>
     </div>
+    <section id="resultados" aria-labelledby="encontrado" hidden>
+      <div class="cabeza"><h2 id="encontrado" role="status"></h2><button type="button" class="accion" id="cerrarResultados">Cerrar</button></div>
+      <ul></ul>
+    </section>
     <details id="ajustes" hidden>
       <summary>Ajustes</summary>
       <div id="ajustesMovil" hidden>

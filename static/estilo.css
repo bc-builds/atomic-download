@@ -60,6 +60,19 @@ dialog .fila .accion { margin: 0; }
 dialog .lleno { width: 100%; }
 dialog #cerrarGif { width: 100%; margin: 10px 0 0; min-height: 44px; }
 #gifError { margin: 0 0 14px; padding: 6px 10px; background: var(--b); color: var(--n); font-size: 13px; }
+#resultados { margin-top: 32px; border: 1px solid var(--b); background: var(--n); }
+#resultados .cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-left: 20px; }
+#resultados .cabeza .accion { border-width: 0 0 0 1px; margin: 0; min-height: 44px; flex-shrink: 0; }
+#resultados h2 { font-size: 13px; padding: 8px 0; }
+#resultados ul { margin: 0; padding: 0; list-style: none; max-height: 560px; overflow-y: auto; }
+#resultados li { border-top: 1px solid var(--b); }
+.resultado { display: grid; grid-template-columns: 144px 1fr; gap: 16px; width: 100%; padding: 8px; border: 0; text-align: left; letter-spacing: 0; align-items: center; }
+.resultado .trama { aspect-ratio: 16/9; }
+.resultado b { display: block; font-size: 14px; font-weight: 600; line-height: 1.5; max-height: 3em; overflow: hidden; overflow-wrap: anywhere; }
+.resultado small { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.resultado:hover, .resultado.elegido { background: var(--b); color: var(--n); }
+.resultado:focus-visible { outline: 2px solid var(--b); outline-offset: -5px; }
+.resultado.elegido:focus-visible { outline-color: var(--n); }
 #entrar { display: block; margin-top: 10px; }
 #ajustes { margin-top: 20px; }
 #ajustes select { display: block; width: 100%; height: 44px; margin-top: 4px; }
@@ -137,6 +150,7 @@ a.accion:hover { background: var(--n); color: var(--b); }
   h1 { font-size: 13.2vw; }
   #ficha { grid-template-columns: 1fr; }
   #ficha .trama { aspect-ratio: 16/9; }
+  .resultado { grid-template-columns: 104px 1fr; gap: 12px; }
   .lleno { padding: 0 18px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

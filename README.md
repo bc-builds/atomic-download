@@ -20,6 +20,8 @@ En el ordenador, **GIF** saca un trozo de hasta 15 segundos de un vídeo ya baja
 
 En Windows, si está instalada [Atomic Sub](https://github.com/bc-builds/atomic-sub), cada vídeo tiene un botón para pasárselo y traducirlo.
 
+Si en vez de un enlace escribes palabras, busca en YouTube y eliges de la lista.
+
 «Solo un trozo» baja nada más que el rato que elijas, del 0:30 al 0:50 por ejemplo. Si la web no deja leerlo a trozos, baja todo y lo recorta.
 
 «Para Discord» ajusta además el vídeo para que pese menos de 10 MB, el límite de las cuentas gratis (hasta 8 minutos).

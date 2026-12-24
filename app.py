@@ -37,6 +37,7 @@ MAX_HISTORIAL = 200
 ACTIVOS = ("en cola", "preparando", "bajando", "procesando")
 NAVEGADORES = {"chrome", "firefox", "edge", "brave", "safari", "opera", "vivaldi", "chromium"}
 CALIDADES_LISTA = [2160, 1440, 1080, 720, 480, 360]
+MAX_BUSCAR = 20
 MAX_LISTA = 50
 MAX_RAPIDA = 10
 MAX_ENLACES = 50
@@ -244,6 +245,19 @@ def analizar(url, navegador):
         "calidades": sorted(alturas, reverse=True),
         "formatos": formatos,
     }
+
+
+def buscar_en_youtube(texto, navegador):
+    opts = {**opciones_base(navegador), "extract_flat": True}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(f"ytsearch{MAX_BUSCAR}:{texto}", download=False)
+    return [{
+        "url": f"https://www.youtube.com/watch?v={e['id']}", "titulo": e.get("title") or e["id"],
+        "autor": e.get("channel") or e.get("uploader"), "duracion": e.get("duration"),
+        "visitas": e.get("view_count"), "directo": e.get("live_status") == "is_live",
+        # las del buscador llevan firma y tamaños raros; esta existe siempre
+        "miniatura": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg",
+    } for e in info.get("entries") or [] if e and e.get("id")]
 
 
 class Caratula(EmbedThumbnailPP):
@@ -658,6 +672,20 @@ def info():
     _, url, navegador = leer_peticion()
     try:
         return jsonify(url=url, **analizar(url, navegador))
+    except Exception as e:
+        raise ErrorUsuario(mensaje_error(e)) from e
+
+
+@app.post("/api/buscar")
+def buscar():
+    datos = request.get_json()
+    texto = " ".join(str(datos.get("texto") or "").split())[:200] if isinstance(datos, dict) else ""
+    if not texto:
+        raise ErrorUsuario("Escribe qué quieres buscar.")
+    try:
+        return jsonify(buscar_en_youtube(texto, leer_navegador(datos)))
+    except ErrorUsuario:
+        raise
     except Exception as e:
         raise ErrorUsuario(mensaje_error(e)) from e
 

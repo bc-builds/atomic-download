@@ -101,20 +101,64 @@ $('buscar').addEventListener('submit', async ev => {
   ev.preventDefault();
   avisar(); $('ficha').hidden = true;
   const varios = enlaces($('url').value);
+  if (!varios.length && !/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test($('url').value.trim())) return buscarVideos();
+  $('resultados').hidden = true;
   if (varios.length > 1) {   // en tanda no se analiza uno a uno: se elige calidad y a bajar
     video = { varios, titulo: `${varios.length} enlaces`, autor: 'Todos con la misma calidad, o la más cercana que haya',
       cantidad: 1, calidades: [1080, 720, 480], navegador: $('navegador').value };
     return mostrar();
   }
-  const b = $('analizar');
-  b.disabled = true; b.textContent = 'Buscando…';
-  const navegador = $('navegador').value;
-  try {
-    video = { ...await api('/api/info', 'POST', { url: $('url').value, navegador }), navegador };
-    mostrar();
-  } catch (e) { avisar(e.message, e.sesion, () => $('buscar').requestSubmit(), { url: $('url').value, error: e.message, detalle: e.detalle }); }
-  b.disabled = false; b.textContent = 'Buscar';
+  await analizar($('url').value);
 });
+
+const ocupado = si => { $('analizar').disabled = si; $('analizar').textContent = si ? 'Buscando…' : 'Buscar'; };
+
+async function analizar(url) {
+  const navegador = $('navegador').value;
+  ocupado(true);
+  try {
+    video = { ...await api('/api/info', 'POST', { url, navegador }), navegador };
+    mostrar();
+  } catch (e) { avisar(e.message, e.sesion, () => analizar(url), { url, error: e.message, detalle: e.detalle }); }
+  ocupado(false);
+}
+
+// ---- buscar en YouTube ----
+const cuantas = n => new Intl.NumberFormat('es', { notation: 'compact' }).format(n);
+
+async function buscarVideos() {
+  const texto = $('url').value.trim();
+  if (!texto) return;
+  $('resultados').hidden = true;
+  ocupado(true);
+  try {
+    const lista = await api('/api/buscar', 'POST', { texto, navegador: $('navegador').value });
+    $('encontrado').textContent = lista.length ? `«${texto}» en YouTube` : `Nada en YouTube con «${texto}»`;
+    $('resultados').querySelector('ul').replaceChildren(...lista.map(v => {
+      const li = document.createElement('li'), b = document.createElement('button');
+      b.type = 'button'; b.className = 'resultado';
+      b.innerHTML = '<span class="trama"><img alt="" loading="lazy" referrerpolicy="no-referrer"></span><span><b></b><small></small></span>';
+      ponerFoto(b.querySelector('img'), v.miniatura, () => b.querySelector('img').remove());
+      b.querySelector('b').textContent = v.titulo;
+      b.querySelector('small').textContent = [v.autor, v.directo ? 'en directo' : duracion(v.duracion),
+        v.visitas != null && `${cuantas(v.visitas)} visitas`].filter(Boolean).join(' / ');
+      b.onclick = async () => {
+        if ($('analizar').disabled) return;
+        document.querySelector('.resultado.elegido')?.classList.remove('elegido');
+        b.classList.add('elegido');
+        avisar(); $('ficha').hidden = true;
+        await analizar(v.url);
+        ($('ficha').hidden ? $('aviso') : $('ficha')).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+      li.append(b);
+      return li;
+    }));
+    $('resultados').hidden = false;
+    $('resultados').querySelector('ul').scrollTop = 0;
+  } catch (e) { avisar(e.message, e.sesion, buscarVideos, { url: `buscar «${texto}»`, error: e.message, detalle: e.detalle }); }
+  ocupado(false);
+}
+$('cerrarResultados').onclick = () => { $('resultados').hidden = true; };
 // pegar = buscar directamente. A mano, porque un campo de una línea juntaría los enlaces sin espacio
 $('url').addEventListener('paste', ev => {
   const lista = enlaces(ev.clipboardData.getData('text'));

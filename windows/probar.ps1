@@ -94,6 +94,16 @@ try {
   Esperar 'vuelve su ventana' 30 { Ventana }
   if (Arranque) { throw 'Arranca con Windows sin haberlo pedido' }
 
+  # --- buscar en YouTube de verdad. A veces YouTube no deja a GitHub: se apunta, no es un fallo de la app
+  try {
+    $r = (Invoke-WebRequest http://127.0.0.1:8765/api/buscar -Method Post -ContentType application/json -Body '{"texto":"big buck bunny"}' -TimeoutSec 60).Content
+    $v = @($r | ConvertFrom-Json)
+    Write-Host "busqueda real: $($v.Count) videos; $($v[0].titulo) / $($v[0].autor) / $($v[0].duracion) s / $($v[0].visitas) visitas"
+    Write-Host "miniatura: $((Invoke-WebRequest $v[0].miniatura -TimeoutSec 20).StatusCode)"
+  } catch { Write-Host "busqueda real: YouTube no ha querido. $_" }
+  [V]::SetForegroundWindow((Ventana).MainWindowHandle) | Out-Null; Start-Sleep 1
+  [Windows.Forms.SendKeys]::SendWait('^abig buck bunny{ENTER}'); Start-Sleep 12; Captura '7-busqueda'
+
   # --- solo un trozo, con otra cosa delante: avisa aunque no haya atajo
   $web = Start-Process python "-m http.server 9123 --bind 127.0.0.1 --directory `"$carpeta`"" -PassThru -WindowStyle Hidden
   $mp4 = (Get-ChildItem $carpeta -Filter raro*.mp4 | Select-Object -First 1).Name
