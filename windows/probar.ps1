@@ -109,6 +109,7 @@ try {
   if ($t.estado -ne 'listo' -or $f.Count -ne 1) { throw "Trozo: $($t.error) $($t.detalle) $f" }
   $ff = (Get-ChildItem "$app\python" -Recurse -Filter 'ffmpeg*.exe' | Select-Object -First 1).FullName
   $dura = [regex]::Match((& $ff -hide_banner -i $f[0].FullName 2>&1 | Out-String), 'Duration: 00:00:([\d.]+)').Groups[1].Value
+  $global:LASTEXITCODE = 0   # ffmpeg sin salida siempre da 1, y seria el resultado de toda la prueba
   if ([math]::Abs([double]$dura - 1) -gt 0.1) { throw "El trozo dura $dura" }
   Write-Host "ok: el trozo dura lo que tiene que durar ($dura s)"
   Invoke-RestMethod "http://127.0.0.1:8765/api/trabajos/$($t.id)" -Method Delete | Out-Null
