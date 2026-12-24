@@ -20,7 +20,7 @@ import imageio_ffmpeg
 import yt_dlp
 from flask import Flask, abort, jsonify, request, send_file
 from yt_dlp.downloader import external
-from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegThumbnailsConvertorPP
+from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegPostProcessor, FFmpegThumbnailsConvertorPP
 from yt_dlp.utils import DownloadCancelled, PostProcessingError, download_range_func
 
 import atomicsub
@@ -357,6 +357,8 @@ def descargar(trabajo, entero=False):
         # Se acaban aparte: si ya tienes ese vídeo, yt-dlp lo usaría de base, y al sacar el MP3 lo borraría
         opts["paths"]["home"] = str(temporal / "listo")
     if trozo and not entero:
+        # lo que baja trozos no mira ffmpeg_location, solo esto (vale para este hilo)
+        FFmpegPostProcessor._ffmpeg_location.set(opts["ffmpeg_location"])
         opts["download_ranges"] = download_range_func(None, [tuple(trozo)])
         opts["external_downloader_args"] = {"ffmpeg_o": ["-f", "mp4", "-progress", str(avance)]}  # el MP4 apunta dónde empieza de verdad el trozo
     if calidad == "audio":
