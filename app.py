@@ -22,6 +22,7 @@ from flask import Flask, abort, jsonify, request, send_file
 from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegThumbnailsConvertorPP
 from yt_dlp.utils import DownloadCancelled, PostProcessingError
 
+import atomicsub
 import portapapeles
 
 sys.path.append(str(Path(__file__).resolve().parent / "complementos"))
@@ -488,7 +489,8 @@ def inicio():
 
 @app.get("/api/config")
 def config():
-    return jsonify(app="atomic-download", carpeta=str(destino()), local=es_local())
+    return jsonify(app="atomic-download", carpeta=str(destino()), local=es_local(),
+                   atomicSub=es_local() and atomicsub.orden() is not None)
 
 
 @app.get("/api/ajustes")
@@ -719,6 +721,23 @@ def abrir(id, n):
         os.startfile(t["archivos"][n])
     except OSError:
         raise ErrorUsuario("No tienes ningún programa que abra este archivo.")
+    return "", 204
+
+
+@app.post("/api/trabajos/<id>/traducir")
+def traducir(id):
+    """Le pasa el vídeo a Atomic Sub, si está instalada."""
+    request.get_json()
+    if not es_local():
+        abort(403)
+    t = trabajos.get(id)
+    rutas = [os.path.abspath(a) for a in t["archivos"] if os.path.isfile(a)] if t else []
+    if not rutas:
+        raise ErrorUsuario("El archivo ya no está: lo has movido o borrado.")
+    try:
+        atomicsub.abrir(rutas)
+    except OSError:
+        raise ErrorUsuario("No he podido abrir Atomic Sub. ¿Sigue instalada?")
     return "", 204
 
 

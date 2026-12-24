@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let local = false, video = null, temporizador;
+let local = false, atomicSub = false, video = null, temporizador;
 
 // En la app de Android no hay servidor: se habla con Kotlin a través de «Nativo»
 const nativo = window.Nativo, pendientes = new Map();
@@ -273,6 +273,12 @@ function actualizar(e, t) {
     acciones.at(-1).dataset.borrar = 1;
     acciones.at(-1).title = 'Borra el archivo';
   }
+  if (atomicSub && t.estado === 'listo' && !['audio', 'gif'].includes(t.calidad)) boton('Traducir con Atomic Sub', async ev => {
+    const b = ev.currentTarget;
+    b.disabled = true;   // tarda un poco en abrirse: que no se lo pasen dos veces
+    setTimeout(() => { b.disabled = false; }, 4000);
+    try { await api(`/api/trabajos/${t.id}/traducir`, 'POST', {}); avisar(); } catch (err) { avisar(err.message); }
+  });
   if (t.estado === 'esperando') boton('Bajar ya', async () => {
     try { await api(`/api/trabajos/${t.id}/ya`, 'POST'); await refrescar(); } catch (err) { avisar(err.message); }
   });
@@ -436,6 +442,16 @@ function contarNovedades(yaLaUsaba) {
   $('nuevo').hidden = false;
 }
 
+// Si instalas o quitas Atomic Sub con esto abierto, el botón se entera al volver a la ventana
+addEventListener('focus', async () => {
+  if (nativo || !local) return;
+  const c = await api('/api/config').catch(() => null);
+  if (!c || c.atomicSub === atomicSub) return;
+  atomicSub = c.atomicSub;
+  document.querySelectorAll('.casilla').forEach(e => { delete e.dataset.estado; });   // rehacer los botones
+  refrescar();
+});
+
 async function refrescar() {
   clearTimeout(temporizador);
   let lista;
@@ -457,6 +473,7 @@ async function refrescar() {
 
 api('/api/config').then(c => {
   local = c.local;
+  atomicSub = c.atomicSub;
   $('sesion').hidden = !local;
   $('cuentas').hidden = !nativo;
   if (nativo) pintarCuentas();

@@ -140,6 +140,33 @@ try {
   if ($c.Count -ne 1 -or $c[0] -notlike '*GIF.gif' -or (Get-Item -LiteralPath $c[0]).Length -lt 1000) { throw "GIF copiado: $c" }
   Write-Host 'ok: el GIF queda copiado'
   Api ajustes @{ teclas = 'Ctrl+Alt+D' }
+
+  # --- Atomic Sub, la de verdad
+  function ConSub { (Invoke-RestMethod http://127.0.0.1:8765/api/config).atomicSub }
+  function Sub { try { (Invoke-RestMethod http://127.0.0.1:8775/api/estado -TimeoutSec 3).archivos } catch { -1 } }
+  $v = @(Lista)[-2]
+  if (ConSub) { throw 'Ve Atomic Sub sin estar' }
+  $r = try { Api "trabajos/$($v.id)/traducir" @{}; 'nada' } catch { "$_" }
+  if ($r -notlike '*Atomic Sub*') { throw "Sin Atomic Sub dice: $r" }
+  Invoke-WebRequest https://github.com/bc-builds/atomic-sub/releases/download/v0.2.7/Atomic-Sub-Instalador-0.2.7.exe -OutFile "$env:TEMP\sub.exe" -MaximumRetryCount 3 -RetryIntervalSec 5
+  Start-Process "$env:TEMP\sub.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+  if (-not (ConSub)) { throw 'No ve Atomic Sub' }
+  Write-Host 'ok: detecta Atomic Sub'
+  Api "trabajos/$($v.id)/traducir" @{}
+  Esperar 'Atomic Sub se abre con el video' 60 { (Sub) -eq 1 }
+  Start-Sleep 9; Captura '8-atomic-sub'
+  $otro = @(Lista | Where-Object { $_.calidad -eq 'max' -and $_.id -ne $v.id })[0]
+  Api "trabajos/$($otro.id)/traducir" @{}
+  Esperar 'y recoge otro si ya estaba abierta' 30 { (Sub) -eq 2 }
+  Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`"" -Wait
+  Start-Sleep 5
+  [V]::SetForegroundWindow((Ventana).MainWindowHandle) | Out-Null
+  1..4 | ForEach-Object { [Windows.Forms.SendKeys]::SendWait('{PGDN}'); Start-Sleep -Milliseconds 400 }
+  Captura '8-boton-traducir'
+  (Ventana).CloseMainWindow() | Out-Null
+  Esperar 'se esconde otra vez' 15 { -not (Ventana) }
+  Start-Process "$env:LOCALAPPDATA\Programs\Atomic Sub\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+  Esperar 'al quitar Atomic Sub deja de verla' 40 { -not (ConSub) }
   Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`"" -Wait
   Esperar 'abrirla otra vez saca la escondida' 15 { Ventana }
   if ((Procesos) -ne 1) { throw 'Hay dos copias' }
