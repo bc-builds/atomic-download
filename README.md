@@ -92,3 +92,8 @@ con `archivo`, `alias` y `clave`. No subas nunca ese archivo ni el `.jks`.
 FFmpeg y la fuente JetBrains Mono (OFL).
 
 Baja solo lo que tengas derecho a guardar.
+
+## Licencia
+
+[GPL-3.0](LICENSE): puedes usarla, cambiarla y compartirla. Si repartes una versión tuya, comparte también su código con esta misma licencia.
+Lo hecho por otros conserva la suya.
