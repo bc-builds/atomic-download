@@ -183,6 +183,19 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "No tienes ninguna app que abra esto", Toast.LENGTH_LONG).show()
             }
         }
+
+        @JavascriptInterface
+        fun conPlayer() = packageManager.getLaunchIntentForPackage(PLAYER) != null
+
+        @JavascriptInterface
+        fun enPlayer(id: String, n: Int) = runOnUiThread {
+            val uri = Motor.archivo(id, n) ?: return@runOnUiThread
+            try {
+                startActivity(Avisos.ver(this@MainActivity, uri).setPackage(PLAYER))
+            } catch (e: ActivityNotFoundException) {
+                Toast.makeText(this@MainActivity, "No he podido abrir Atomic Player", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     @Deprecated("Suficiente para una sola pantalla")
@@ -197,6 +210,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val PLAYER = "app.atomicplayer"
         private const val SESION = 2
         private const val ORIGEN = "https://atomicdownload.invalid"
     }

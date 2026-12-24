@@ -3,7 +3,7 @@ name: Instalador de Windows
 on:
   push:
     branches: [main, instalador]  # en «instalador» se prueba sin publicar
-    paths: ["app.py", "portapapeles.py", "atomicsub.py", "requirements.txt", "static/**", "complementos/**", "windows/**", ".github/workflows/windows.yml"]
+    paths: ["app.py", "portapapeles.py", "atomicsub.py", "atomicplayer.py", "requirements.txt", "static/**", "complementos/**", "windows/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -44,7 +44,7 @@ jobs:
           & $signtool remove /s $exe   # la firma de Python dejaría de valer al cambiarlo
           Invoke-WebRequest https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe -OutFile rcedit.exe
           ./rcedit.exe $exe --set-icon windows/icono.ico --set-version-string FileDescription "Atomic Download" --set-version-string ProductName "Atomic Download" --set-version-string OriginalFilename "Atomic Download.exe" --set-file-version $env:VERSION --set-product-version $env:VERSION
-          Copy-Item app.py, portapapeles.py, atomicsub.py, windows/escritorio.py, windows/fondo.py, windows/novedad.py, windows/icono.ico paquete
+          Copy-Item app.py, portapapeles.py, atomicsub.py, atomicplayer.py, windows/escritorio.py, windows/fondo.py, windows/novedad.py, windows/icono.ico paquete
           Set-Content paquete/version.txt $env:VERSION -NoNewline
           Copy-Item -Recurse static, complementos paquete
           $ff = & $py -I -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"

@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let local = false, atomicSub = false, version = '', numero = '', video = null, temporizador;
+let local = false, atomicSub = false, atomicPlayer = !!window.Nativo?.conPlayer?.(), version = '', numero = '', video = null, temporizador;
 
 // En la app de Android no hay servidor: se habla con Kotlin a través de «Nativo»
 const nativo = window.Nativo, pendientes = new Map();
@@ -327,6 +327,10 @@ function actualizar(e, t) {
     acciones.at(-1).dataset.borrar = 1;
     acciones.at(-1).title = 'Borra el archivo';
   }
+  if (atomicPlayer && t.estado === 'listo' && t.archivos.length === 1 && t.calidad !== 'gif') boton(t.calidad === 'audio' ? 'Oír en Player' : 'Ver en Player', async () => {
+    if (nativo) return nativo.enPlayer(t.id, 0);
+    try { await api(`/api/trabajos/${t.id}/player/0`, 'POST', {}); avisar(); } catch (err) { avisar(err.message); }
+  });
   if (atomicSub && t.estado === 'listo' && !['audio', 'gif'].includes(t.calidad)) boton('Traducir con Atomic Sub', async ev => {
     const b = ev.currentTarget;
     b.disabled = true;   // tarda un poco en abrirse: que no se lo pasen dos veces
@@ -513,8 +517,8 @@ function contarNovedades(yaLaUsaba) {
 addEventListener('focus', async () => {
   if (nativo || !local) return;
   const c = await api('/api/config').catch(() => null);
-  if (!c || c.atomicSub === atomicSub) return;
-  atomicSub = c.atomicSub;
+  if (!c || (c.atomicSub === atomicSub && c.atomicPlayer === atomicPlayer)) return;
+  ({ atomicSub, atomicPlayer } = c);
   document.querySelectorAll('.casilla').forEach(e => { delete e.dataset.estado; });   // rehacer los botones
   refrescar();
 });
@@ -545,6 +549,7 @@ api('/api/config').then(c => {
   $('ajusteVersion').firstElementChild.textContent = `Versión ${numero}`;
   version = [c.version, c.motor && `yt-dlp ${c.motor}`].filter(Boolean).join(' / ');
   atomicSub = c.atomicSub;
+  if (!nativo) atomicPlayer = c.atomicPlayer;
   $('sesion').hidden = !local;
   $('cuentas').hidden = !nativo;
   if (nativo) pintarCuentas();

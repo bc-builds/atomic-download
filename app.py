@@ -23,6 +23,7 @@ from yt_dlp.downloader import external
 from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegPostProcessor, FFmpegThumbnailsConvertorPP
 from yt_dlp.utils import DownloadCancelled, PostProcessingError, download_range_func
 
+import atomicplayer
 import atomicsub
 import portapapeles
 
@@ -586,6 +587,7 @@ def inicio():
 def config():
     return jsonify(app="atomic-download", carpeta=str(destino()), local=es_local(),
                    atomicSub=es_local() and atomicsub.orden() is not None,
+                   atomicPlayer=es_local() and atomicplayer.programa() is not None,
                    version=version_app(), motor=yt_dlp.version.__version__)
 
 
@@ -826,6 +828,22 @@ def abrir(id, n):
         os.startfile(t["archivos"][n])
     except OSError:
         raise ErrorUsuario("No tienes ningún programa que abra este archivo.")
+    return "", 204
+
+
+@app.post("/api/trabajos/<id>/player/<int:n>")
+def en_player(id, n):
+    """Lo abre con Atomic Player, si está instalado."""
+    request.get_json()
+    if not es_local():
+        abort(403)
+    t = trabajos.get(id)
+    if not t or n >= len(t["archivos"]) or not os.path.isfile(t["archivos"][n]):
+        raise ErrorUsuario("El archivo ya no está: lo has movido o borrado.")
+    try:
+        atomicplayer.abrir(os.path.abspath(t["archivos"][n]))
+    except OSError:
+        raise ErrorUsuario("No he podido abrir Atomic Player. ¿Sigue instalado?")
     return "", 204
 
 
