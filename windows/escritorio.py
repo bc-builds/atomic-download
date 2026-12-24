@@ -241,10 +241,18 @@ class Escritorio:
             traceback.print_exc()
             self.icono.avisar("No he podido bajarlo", "Abre la app y prueba desde ahí.")
 
+    def delante(self):
+        nativa = self.ventana and self.ventana.native
+        return bool(nativa and nativa.IsHandleCreated
+                    and ctypes.windll.user32.GetForegroundWindow() == nativa.Handle.ToInt64())
+
     def avisar_fin(self, trabajo):
+        """Al acabar algo, si no lo estás viendo ya en la ventana. Lo del atajo se avisa siempre."""
         a = self.atomic
+        if not trabajo.get("atajo") and self.delante():
+            return
         with a.cerrojo:
-            tanda = [t for t in a.trabajos.values() if t.get("tanda") == trabajo["tanda"]]
+            tanda = [t for t in a.trabajos.values() if t is trabajo or (trabajo.get("tanda") and t.get("tanda") == trabajo["tanda"])]
         if any(t["estado"] in a.ACTIVOS for t in tanda) or trabajo.get("avisado"):
             return  # cuando acabe el último
         for t in tanda:

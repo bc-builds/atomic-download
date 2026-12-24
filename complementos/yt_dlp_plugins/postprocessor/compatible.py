@@ -3,11 +3,13 @@
 Es lo que Discord, WhatsApp y compañía enseñan con reproductor; lo demás (H.265, VP9, MKV…) sale como un archivo suelto.
 Si ya está bien no toca nada, y si solo falla el sonido o el contenedor no vuelve a comprimir la imagen.
 Con «limite» (en bytes) además baja calidad y tamaño lo justo para no pasarse.
+Con «corte» («30-50», en segundos) lo deja exacto: lo bajado a trozos empieza en el fotograma clave de antes.
 """
 import os
 import re
 import subprocess
 
+from yt_dlp.downloader.external import FFmpegFD
 from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
 from yt_dlp.utils import PostProcessingError
 
@@ -16,9 +18,11 @@ MAX_LIMITE = 8 * 60    # segundos. Con más, en 10 MB no se vería nada
 
 
 class CompatiblePP(FFmpegPostProcessor):
-    def __init__(self, downloader=None, avisar=None, limite=0):
+    def __init__(self, downloader=None, avisar=None, limite=0, corte=None):
         super().__init__(downloader)
         self.limite = int(limite)  # desde la línea de comandos llega como texto
+        self.corte = tuple(map(float, corte.split("-"))) if corte else None
+        self.entrada = []
         # avisar(porcentaje): la app del PC lo usa para pintar el avance y puede lanzar una excepción para cancelar
         self.avisar = avisar or (lambda p: self._downloader.to_stdout(f"@C|{p:.1f}"))
 
@@ -44,18 +48,29 @@ class CompatiblePP(FFmpegPostProcessor):
         if not ruta or not os.path.isfile(ruta):
             return [], info
         m = self.mirar(ruta)
+        if self.corte and m["dura"] < min(1, (self.corte[1] - self.corte[0]) / 2):
+            raise PostProcessingError("El vídeo no llega hasta ahí.")
         if not m["video"]:
             return [], info
+        entero = False
+        if self.corte:
+            desde, hasta = self.corte
+            entero = info.get("section_end") is None  # la web no se dejaba leer a trozos y está todo
+            if entero and 0 < m["dura"] <= desde:
+                raise PostProcessingError("El vídeo no llega hasta ahí.")
+            self.entrada = [*(["-ss", str(desde)] if entero else []), "-t", str(hasta - desde)]
+            m["dura"] = hasta - desde
         video_bien = m["video"] == "h264" and m["normal"]
         audio_bien = m["audio"] in (None, "aac")
         base, ext = os.path.splitext(ruta)
         cabe = not self.limite or os.path.getsize(ruta) <= self.limite
-        if video_bien and audio_bien and cabe and ext.lower() == ".mp4":
+        if video_bien and audio_bien and cabe and ext.lower() == ".mp4" and not self.corte:
             return [], info
         if self.limite:
             return self.ajustar(ruta, base, m, info)
-        copiar = video_bien or m["lado"] > MAX_CONVERTIR
-        if copiar and audio_bien and ext.lower() == ".mp4":
+        # para cortar en el fotograma justo hay que comprimir otra vez
+        copiar = (video_bien and not self.corte) or m["lado"] > MAX_CONVERTIR
+        if copiar and audio_bien and ext.lower() == ".mp4" and not entero:
             return [], info
         orden = ["-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "0"]
         if copiar:
@@ -73,6 +88,8 @@ class CompatiblePP(FFmpegPostProcessor):
             raise
         if not bien:  # mejor el vídeo como venía que nada
             self.borrar(nuevo)
+            if entero:
+                raise PostProcessingError("No he podido recortarlo. ¿Llega el vídeo hasta ahí?")
             self.report_warning("no se ha podido convertir; se queda como estaba")
             return [], info
         os.replace(nuevo, final)
@@ -117,7 +134,7 @@ class CompatiblePP(FFmpegPostProcessor):
 
     def convertir(self, ruta, nuevo, orden, dura):
         p = subprocess.Popen(
-            [self.executable, "-y", "-v", "error", "-nostats", "-progress", "pipe:1", "-i", ruta, *orden,
+            [self.executable, "-y", "-v", "error", "-nostats", "-progress", "pipe:1", *self.entrada, "-i", ruta, *orden,
              "-movflags", "+faststart", nuevo],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **SIN_CONSOLA)
         try:
@@ -137,5 +154,21 @@ class CompatiblePP(FFmpegPostProcessor):
         if os.path.exists(ruta):
             os.remove(ruta)
 
+
+# ffmpeg no acierta al saltar dentro de un HLS que solo lleva sonido: saldría desfasado varios segundos.
+# Se da por fallido, y la app lo baja entero y lo recorta.
+_bajar_trozo = FFmpegFD._call_downloader
+
+
+def bajar_trozo(self, destino, info):
+    if info.get("section_end") and any(
+            str(f.get("protocol")).startswith("m3u8") and f.get("vcodec") == "none"
+            for f in info.get("requested_formats") or [info]):
+        return 1
+    return _bajar_trozo(self, destino, info)
+
+
+if _bajar_trozo.__name__ != "bajar_trozo":
+    FFmpegFD._call_downloader = bajar_trozo
 
 SIN_CONSOLA = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}

@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let local = false, atomicSub = false, video = null, temporizador;
+let local = false, atomicSub = false, version = '', video = null, temporizador;
 
 // En la app de Android no hay servidor: se habla con Kotlin a través de «Nativo»
 const nativo = window.Nativo, pendientes = new Map();
@@ -14,7 +14,7 @@ async function api(ruta, metodo = 'GET', cuerpo) {
       pendientes.set(++turno, ok);
       nativo.pedir(turno, ruta, metodo, cuerpo ? JSON.stringify(cuerpo) : null);
     });
-    if (r.error) throw Object.assign(Error(r.error), { sesion: r.sesion });
+    if (r.error) throw Object.assign(Error(r.error), { sesion: r.sesion, detalle: r.detalle });
     return r.datos;
   }
   let res;
@@ -23,16 +23,36 @@ async function api(ruta, metodo = 'GET', cuerpo) {
       body: cuerpo && JSON.stringify(cuerpo) });
   } catch { throw Error('La app no responde. ¿Sigue abierta en el ordenador?'); }
   const datos = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw Error(datos?.error || 'Algo ha fallado.');
+  if (!res.ok) throw Object.assign(Error(datos?.error || 'Algo ha fallado.'), { detalle: datos?.detalle });
   return datos;
 }
-// sesion: la web donde hay que entrar (solo Android). despues: qué hacer una vez dentro
-function avisar(texto, sesion, despues) {
+// Lo que hace falta para saber por qué ha fallado, listo para pegar en un chat
+async function copiarError(boton, d) {
+  const texto = [`Atomic Download ${version}`, `Enlace: ${d.url}`,
+    d.calidad && `Calidad: ${d.calidad}` + (d.trozo ? `, de ${reloj(d.trozo[0])} a ${reloj(d.trozo[1])}` : ''),
+    `Error: ${d.error}`, d.detalle && `Detalle: ${d.detalle}`].filter(Boolean).join('\n');
+  let bien = true;
+  try { await navigator.clipboard.writeText(texto); } catch {   // en Android, a la antigua
+    const caja = document.createElement('textarea');
+    caja.value = texto;
+    document.body.append(caja);
+    caja.select();
+    bien = document.execCommand('copy');
+    caja.remove();
+  }
+  ultimoPegado = enlaces(texto).join(' ');   // que no se vuelva a pegar solo el enlace del error
+  boton.textContent = bien ? 'Copiado' : 'No se ha podido copiar';
+  setTimeout(() => { boton.textContent = 'Copiar error'; }, 2500);
+}
+// sesion: la web donde hay que entrar (solo Android). despues: qué hacer una vez dentro. informe: para «Copiar error»
+function avisar(texto, sesion, despues, informe) {
   $('aviso').firstElementChild.textContent = texto || '';
   $('aviso').hidden = !texto;
   $('entrar').hidden = !sesion;
   $('entrar').textContent = `Entrar en ${sesion}`;
   $('entrar').onclick = () => entrar(sesion, despues);
+  $('copiarError').hidden = !informe;
+  $('copiarError').onclick = ev => copiarError(ev.currentTarget, informe);
 }
 
 // ---- cuentas (solo Android) ----
@@ -70,6 +90,13 @@ function duracion(s) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
 }
 
+// "1:30", "90" o "1:02:03,5" en segundos; null si no es un tiempo
+function segundos(texto) {
+  const p = texto.trim().replace(',', '.').split(':');
+  return p.length <= 3 && p.every(x => /^\d+(\.\d+)?$/.test(x)) ? p.reduce((s, x) => s * 60 + +x, 0) : null;
+}
+const reloj = s => duracion(Math.floor(s)) + (s % 1 ? ',' + String(Math.round(s % 1 * 100)).padStart(2, '0').replace(/0$/, '') : '');
+
 $('buscar').addEventListener('submit', async ev => {
   ev.preventDefault();
   avisar(); $('ficha').hidden = true;
@@ -85,7 +112,7 @@ $('buscar').addEventListener('submit', async ev => {
   try {
     video = { ...await api('/api/info', 'POST', { url: $('url').value, navegador }), navegador };
     mostrar();
-  } catch (e) { avisar(e.message, e.sesion, () => $('buscar').requestSubmit()); }
+  } catch (e) { avisar(e.message, e.sesion, () => $('buscar').requestSubmit(), { url: $('url').value, error: e.message, detalle: e.detalle }); }
   b.disabled = false; b.textContent = 'Buscar';
 });
 // pegar = buscar directamente. A mano, porque un campo de una línea juntaría los enlaces sin espacio
@@ -161,26 +188,53 @@ function mostrar() {
   $('titulo').textContent = video.titulo;
   $('datos').textContent = [video.autor, duracion(video.duracion),
     video.cantidad > 1 && `${video.cantidad} vídeos (se bajan todos)`].filter(Boolean).join(' / ');
-  const opciones = [['max', 'Máxima'], ...video.calidades.map(c => [String(c), c + 'p']), 
-    ['discord', 'Para Discord (10 MB)'], ['audio', 'Solo audio (MP3)']]
-    .filter(([v]) => v !== 'discord' || (video.cantidad === 1 && !(video.duracion > 480)));   // más largo no cabe
-  // por encima de 1080p no hay H.264: Discord y compañía no siempre lo reproducen
-  const porDefecto = video.calidades[0] > 1080 || video.varios ? String(video.calidades.find(c => c <= 1080) ?? 'max') : 'max';
-  $('calidades').replaceChildren(...opciones.map(([valor, texto]) => {
-    const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span');
-    Object.assign(r, { type: 'radio', name: 'calidad', value: valor, checked: valor === porDefecto });
-    const b = peso(valor);
-    s.textContent = b ? `${texto} ~${megas(b)}` : texto;
-    l.append(r, s);
-    return l;
-  }));
+  $('trozo').open = false;
+  $('tDesde').value = $('tHasta').value = '';
+  $('tHasta').placeholder = duracion(video.duracion) || '0:30';
+  $('trozo').hidden = !!video.varios || video.cantidad > 1;
+  pintarCalidades();
   $('descargar').textContent = video.varios ? `Descargar los ${video.varios.length} ↓` : 'Descargar ↓';
   $('ficha').hidden = false;
 }
 
+// null: entero. Un texto: lo que está mal
+function leerTrozo() {
+  const a = $('tDesde').value, b = $('tHasta').value;
+  if ($('trozo').hidden || !$('trozo').open || !(a.trim() || b.trim())) return null;
+  const desde = a.trim() ? segundos(a) : 0, hasta = b.trim() ? segundos(b) : video.duracion;
+  if (desde == null || (hasta == null && b.trim())) return 'Escríbelo así: de 0:30 a 0:50.';
+  if (hasta == null) return 'Escribe también hasta dónde.';
+  if (video.duracion && (desde >= video.duracion || hasta > Math.ceil(video.duracion))) return `El vídeo dura ${duracion(video.duracion)}.`;
+  if (hasta - desde < .5) return 'Tiene que acabar después de empezar.';
+  return [desde, hasta];
+}
+$('trozo').addEventListener('input', () => { $('trozoError').hidden = true; pintarCalidades(); });
+$('trozo').addEventListener('toggle', () => { if (video) pintarCalidades(); });
+
+function pintarCalidades() {
+  const trozo = leerTrozo(), corto = Array.isArray(trozo), dura = corto ? trozo[1] - trozo[0] : video.duracion;
+  const elegida = $('calidades').dataset.de === video.titulo && document.querySelector('[name=calidad]:checked')?.value;
+  $('calidades').dataset.de = video.titulo;
+  const opciones = [['max', 'Máxima'], ...video.calidades.map(c => [String(c), c + 'p']), 
+    ['discord', 'Para Discord (10 MB)'], ['audio', 'Solo audio (MP3)']]
+    .filter(([v]) => v !== 'discord' || (video.cantidad === 1 && !(dura > 480)));   // más largo no cabe
+  // por encima de 1080p no hay H.264: Discord y compañía no siempre lo reproducen
+  const porDefecto = video.calidades[0] > 1080 || video.varios ? String(video.calidades.find(c => c <= 1080) ?? 'max') : 'max';
+  $('calidades').replaceChildren(...opciones.map(([valor, texto]) => {
+    const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span');
+    Object.assign(r, { type: 'radio', name: 'calidad', value: valor, checked: valor === (opciones.some(o => o[0] === elegida) ? elegida : porDefecto) });
+    const b = peso(valor) * (corto && video.duracion ? dura / video.duracion : 1);
+    s.textContent = b ? `${texto} ~${megas(b)}` : texto;
+    l.append(r, s);
+    return l;
+  }));
+}
+
 $('bajar').addEventListener('submit', async ev => {
   ev.preventDefault();
-  const calidad = new FormData(ev.target).get('calidad');
+  const calidad = new FormData(ev.target).get('calidad'), trozo = leerTrozo();
+  $('trozoError').hidden = typeof trozo !== 'string';
+  if (typeof trozo === 'string') { $('trozoError').textContent = trozo; return; }
   // se limpia ya, para poder buscar otro sin esperar
   $('ficha').hidden = true; $('url').value = ''; avisar();
   try {
@@ -189,7 +243,7 @@ $('bajar').addEventListener('submit', async ev => {
       return await refrescar();
     }
     const t = await api('/api/trabajos', 'POST', { url: video.url, titulo: video.titulo, miniatura: video.miniatura,
-      navegador: video.navegador, lista: video.cantidad > 1, calidad });
+      navegador: video.navegador, lista: video.cantidad > 1, calidad, trozo });
     await refrescar();
     $('t' + t.id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (e) { avisar(e.message); }
@@ -205,7 +259,7 @@ function textoEstado(t) {
     return t.calidad === 'discord' ? 'Ajustando para que quepa en Discord' : 'Convirtiendo a MP4 para que se vea en todas partes';
   }
   return { 'en cola': 'En cola', esperando: 'Esperando al wifi', preparando: 'Preparando…', procesando: 'Montando archivo…',
-    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', gif: 'GIF', discord: 'para Discord' }[t.calidad] || t.calidad + 'p') + (t.copiado ? ' / copiado, pégalo con Ctrl+V' : ''), cancelado: 'Cancelado', error: t.error }[t.estado];
+    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', gif: 'GIF', discord: 'para Discord' }[t.calidad] || t.calidad + 'p') + (t.trozo && t.calidad !== 'gif' ? ` / ${reloj(t.trozo[0])} a ${reloj(t.trozo[1])}` : '') + (t.copiado ? ' / copiado, pégalo con Ctrl+V' : ''), cancelado: 'Cancelado', error: t.error }[t.estado];
 }
 
 function casilla(t) {
@@ -291,6 +345,7 @@ function actualizar(e, t) {
     };
     if (t.sesion) boton('Entrar', () => entrar(t.sesion, otraVez));
     boton('Reintentar', otraVez);
+    boton('Copiar error', ev => copiarError(ev.currentTarget, t));
   }
   const b = document.createElement('button');
   b.type = 'button';
@@ -414,9 +469,8 @@ $('aqui').onclick = () => {
 $('gif').querySelector('form').addEventListener('submit', async ev => {
   ev.preventDefault();
   const fallo = texto => { $('gifError').textContent = texto; $('gifError').hidden = false; };
-  const partes = $('desde').value.trim().replace(',', '.').split(':');
-  if (partes.length > 3 || !partes.every(p => /^\d+(\.\d+)?$/.test(p))) return fallo('Escribe desde qué segundo, por ejemplo 1:30.');
-  const desde = partes.reduce((s, p) => s * 60 + +p, 0);
+  const desde = segundos($('desde').value);
+  if (desde == null) return fallo('Escribe desde qué segundo, por ejemplo 1:30.');
   if (vistaGif.duration && desde >= vistaGif.duration) return fallo(`El vídeo dura ${duracion(vistaGif.duration)}.`);
   try {
     const t = await api(`/api/trabajos/${paraGif.id}/gif`, 'POST', { desde, dura: +new FormData(ev.target).get('dura') });
@@ -473,6 +527,7 @@ async function refrescar() {
 
 api('/api/config').then(c => {
   local = c.local;
+  version = [c.version, c.motor && `yt-dlp ${c.motor}`].filter(Boolean).join(' / ');
   atomicSub = c.atomicSub;
   $('sesion').hidden = !local;
   $('cuentas').hidden = !nativo;

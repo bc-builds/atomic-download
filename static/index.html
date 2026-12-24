@@ -43,7 +43,7 @@
       <ul></ul>
       <button type="button" class="accion">Vale</button>
     </div>
-    <div id="aviso" role="alert" hidden><span class="banda"></span><button type="button" class="accion" id="entrar" hidden></button></div>
+    <div id="aviso" role="alert" hidden><span class="banda"></span><button type="button" class="accion" id="entrar" hidden></button><button type="button" class="accion" id="copiarError" hidden>Copiar error</button></div>
 
     <div id="ficha" hidden>
       <div class="trama"><img alt="" referrerpolicy="no-referrer"></div>
@@ -54,6 +54,14 @@
           <legend>Calidad</legend>
           <div id="calidades" class="opciones"></div>
         </fieldset>
+        <details id="trozo">
+          <summary>Solo un trozo</summary>
+          <div class="fila">
+            <label for="tDesde">De</label><input id="tDesde" type="text" autocomplete="off" placeholder="0:00">
+            <label for="tHasta">a</label><input id="tHasta" type="text" autocomplete="off">
+          </div>
+          <p id="trozoError" role="status" hidden></p>
+        </details>
         <button class="lleno" id="descargar">Descargar ↓</button>
       </form>
     </div>

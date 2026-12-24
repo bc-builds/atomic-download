@@ -22,13 +22,15 @@ import kotlin.concurrent.thread
 import kotlin.concurrent.write
 
 /** sesion: web en la que hay que entrar para que funcione, si es el caso. */
-class ErrorUsuario(mensaje: String, val sesion: String? = null) : Exception(mensaje)
+class ErrorUsuario(mensaje: String, val sesion: String? = null, val detalle: String? = null) : Exception(mensaje)
 
 class Trabajo(
     val url: String, val calidad: String,
     @Volatile var titulo: String, @Volatile var miniatura: String?, @Volatile var lista: Boolean,
     /** Compartida desde otra app: aún no sabemos ni el título */
     val rapida: Boolean = false,
+    /** Desde qué segundo hasta cuál; null si es entero */
+    val trozo: Pair<Double, Double>? = null,
     val id: String = UUID.randomUUID().toString().replace("-", ""),
 ) {
     @Volatile var estado = "en cola"
@@ -38,6 +40,7 @@ class Trabajo(
     @Volatile var restante: Double? = null
     @Volatile var error: String? = null
     @Volatile var sesion: String? = null
+    @Volatile var detalle: String? = null
     @Volatile var cancelado = false
     /** «Bajar ya»: no esperar al wifi */
     @Volatile var conDatos = false
@@ -56,8 +59,10 @@ class Trabajo(
         .put("error", error ?: JSONObject.NULL)
         .put("sesion", sesion ?: JSONObject.NULL)
         .put("archivos", JSONArray(archivos.map { it.first }))
+        .put("trozo", trozo?.let { JSONArray(listOf(it.first, it.second)) } ?: JSONObject.NULL)
+        .put("detalle", detalle ?: JSONObject.NULL).put("url", url)
 
-    fun paraGuardar() = json().put("url", url).put("lista", lista).put("rapida", rapida)
+    fun paraGuardar() = json().put("lista", lista).put("rapida", rapida)
         .put("uris", JSONArray(archivos.map { it.second.toString() }))
 
     companion object {
@@ -66,10 +71,12 @@ class Trabajo(
             val nombres = o.getJSONArray("archivos")
             val uris = o.getJSONArray("uris")
             return Trabajo(o.getString("url"), o.getString("calidad"), o.getString("titulo"),
-                texto("miniatura"), o.getBoolean("lista"), o.optBoolean("rapida"), o.getString("id")).apply {
+                texto("miniatura"), o.getBoolean("lista"), o.optBoolean("rapida"),
+                o.optJSONArray("trozo")?.let { it.getDouble(0) to it.getDouble(1) }, o.getString("id")).apply {
                 estado = o.getString("estado")
                 error = texto("error")
                 sesion = texto("sesion")
+                detalle = texto("detalle")
                 archivos = (0 until uris.length()).map { nombres.getString(it) to Uri.parse(uris.getString(it)) }
                 if (activo) {
                     estado = "error"
@@ -209,6 +216,8 @@ object Motor {
         val datos = if (cuerpo.isNullOrEmpty()) JSONObject() else JSONObject(cuerpo)
         return when {
             ruta == "/api/config" -> JSONObject().put("carpeta", "Descargas/Atomic Download").put("android", true)
+                .put("version", "${BuildConfig.VERSION_NAME} Android ${android.os.Build.VERSION.RELEASE}")
+                .put("motor", YoutubeDL.versionName(ctx) ?: JSONObject.NULL)
             ruta == "/api/info" -> analizar(leerUrl(datos))
             ruta == "/api/trabajos" && metodo == "GET" ->
                 synchronized(trabajos) { JSONArray(trabajos.values.map { it.json() }) }
@@ -338,7 +347,21 @@ object Motor {
         val url = leerUrl(datos)
         val calidad = leerCalidad(datos)
         return encolar(Trabajo(url, calidad, datos.optString("titulo").ifEmpty { url }.take(300),
-            datos.optString("miniatura").takeIf { it.startsWith("http") }, datos.optBoolean("lista")))
+            datos.optString("miniatura").takeIf { it.startsWith("http") }, datos.optBoolean("lista"), trozo = leerTrozo(datos)))
+    }
+
+    private fun leerTrozo(datos: JSONObject): Pair<Double, Double>? {
+        val a = datos.optJSONArray("trozo") ?: return null
+        val desde = a.optDouble(0)
+        val hasta = a.optDouble(1)
+        if (!(desde >= 0 && hasta - desde >= 0.5 && hasta < 1e6) || datos.optBoolean("lista"))
+            throw ErrorUsuario("Ese trozo no vale: tiene que acabar después de empezar.")
+        return desde to hasta
+    }
+
+    /** 0m30s-1m05s: sin dos puntos, que no valen en los nombres. */
+    private fun nombreTrozo(t: Pair<Double, Double>) = t.toList().joinToString("-") {
+        String.format(java.util.Locale.ROOT, "%dm%04.1fs", (it / 60).toInt(), it % 60).replace(".0s", "s")
     }
 
     private fun leerCalidad(datos: JSONObject): String {
@@ -363,7 +386,7 @@ object Motor {
 
     private fun encolar(t: Trabajo): Trabajo {
         synchronized(trabajos) {
-            trabajos.values.firstOrNull { it.activo && it.url == t.url && it.calidad == t.calidad }?.let { return it }
+            trabajos.values.firstOrNull { it.activo && it.url == t.url && it.calidad == t.calidad && it.trozo == t.trozo }?.let { return it }
             trabajos[t.id] = t
         }
         lanzar(t)
@@ -393,7 +416,7 @@ object Motor {
             if (t.estado != "error") return t  // doble toque
             t.apply {
                 estado = "en cola"
-                error = null; sesion = null; fase = null; porcentaje = null; velocidad = null; restante = null
+                error = null; sesion = null; detalle = null; fase = null; porcentaje = null; velocidad = null; restante = null
             }
         }
         lanzar(t)
@@ -429,6 +452,7 @@ object Motor {
         try {
             t.estado = "preparando"
             var sabido = !t.rapida
+            var entero = false
             do {
                 t.pausado = false
                 esperarWifi(t)
@@ -436,7 +460,16 @@ object Motor {
                 try {
                     if (!sabido) identificar(t)
                     sabido = true
-                    bajar(t, dir)
+                    try {
+                        bajar(t, dir, entero)
+                    } catch (e: Exception) {
+                        if (t.trozo == null || entero || t.cancelado || t.pausado || faltaWifi(t) ||
+                            !sinTrozo.containsMatchIn(e.message.orEmpty())) throw e
+                        Log.w(TAG, "el trozo no se deja bajar suelto", e)  // se baja todo y se recorta
+                        entero = true
+                        dir.deleteRecursively()
+                        bajar(t, dir, true)
+                    }
                 } catch (e: Exception) {
                     if (t.cancelado || !(t.pausado || faltaWifi(t))) throw e
                     t.pausado = true  // sin wifi: se queda a medias en su carpeta y sigue luego
@@ -454,6 +487,7 @@ object Motor {
                 Log.w(TAG, "falla ${t.id}", e)
                 val x = explicar(e, t.url)
                 t.error = x.message
+                t.detalle = x.detalle
                 t.sesion = x.sesion
                 t.estado = "error"
                 Avisos.terminado(ctx, t)
@@ -464,20 +498,31 @@ object Motor {
         }
     }
 
-    private fun bajar(t: Trabajo, dir: File) {
+    // ffmpeg no ha podido, o la web no deja saltar dentro del archivo y ha salido vacío
+    private val sinTrozo = Regex("exited with code|no llega hasta ahí|ffprobe")
+
+    private fun bajar(t: Trabajo, dir: File, entero: Boolean) {
         cerrojo.read {
             if (t.cancelado) return
             dir.mkdirs()
             val p = peticion(t.url)
                 .addOption("--paths", dir.absolutePath)
-                .addOption("--output", "%(title).150B [%(id).40B]" + (if (t.calidad == "discord") " Discord" else "%(height& {}p|)s") + ".%(ext)s")
+                .addOption("--output", "%(title).150B [%(id).40B]" + (if (t.calidad == "discord") " Discord" else "%(height& {}p|)s") +
+                    (t.trozo?.let { " " + nombreTrozo(it) } ?: "") + ".%(ext)s")
                 .addOption("--windows-filenames")
                 .addOption("--no-mtime")
                 .addOption("--newline")
                 .addOption("--progress-template", PROGRESO)
                 .addOption("--progress-template", "postprocess:@M")
                 .addOption("--concurrent-fragments", 4)
+                .addOption("--plugin-dirs", complementos().absolutePath)
+            val corte = t.trozo?.let { "${it.first}-${it.second}" }
+            if (corte != null && !entero)  // lo baja ffmpeg: que vaya contando cuánto lleva
+                p.addOption("--download-sections", "*$corte")
+                    .addOption("--downloader-args", "ffmpeg_o:-f mp4 -nostats -progress pipe:1")
             if (t.calidad == "audio") {
+                if (t.trozo != null && entero)
+                    p.addOption("--postprocessor-args", "ExtractAudio+ffmpeg_i:-ss ${t.trozo.first} -t ${t.trozo.second - t.trozo.first}")
                 p.addOption("--format", "ba/b").addOption("--extract-audio")
                     .addOption("--audio-format", "mp3").addOption("--audio-quality", 0)
                     // título, artista y carátula dentro del MP3
@@ -487,9 +532,10 @@ object Motor {
                 val res = when { t.calidad == "max" -> "res"; discord -> "res:720"; else -> "res:${t.calidad}" }
                 p.addOption("--format", "bv*+ba/b")
                     .addOption("--format-sort", "$res,fps,vcodec:h264,acodec:aac")
-                    .addOption("--merge-output-format", "mp4/mkv")
+                    .addOption("--merge-output-format", if (corte != null) "mp4" else "mp4/mkv")
                     // MP4 con H.264 y AAC, para que Discord y compañía lo enseñen con reproductor
-                    .addOption("--plugin-dirs", complementos().absolutePath).addOption("--use-postprocessor", if (discord) "Compatible:limite=$LIMITE_DISCORD" else "Compatible")
+                    .addOption("--use-postprocessor", listOfNotNull("limite=$LIMITE_DISCORD".takeIf { discord }, corte?.let { "corte=$it" })
+                        .joinToString(";").let { if (it.isEmpty()) "Compatible" else "Compatible:$it" })
             }
             try {
                 ejecutar(p, t.id) { _, _, linea -> progreso(t, linea) }
@@ -516,6 +562,14 @@ object Motor {
             t.fase = "conversión"
             t.porcentaje = linea.substring(3).trim().toDoubleOrNull()
             t.estado = "procesando"
+            return
+        }
+        if (linea.startsWith("out_time_us=") && t.trozo != null) {
+            val us = linea.substringAfter('=').trim().toDoubleOrNull()
+            t.fase = "el trozo"
+            t.porcentaje = us?.let { (it / 1e4 / (t.trozo.second - t.trozo.first)).coerceIn(0.0, 100.0) }
+            t.velocidad = null; t.restante = null
+            t.estado = "bajando"
             return
         }
         if (!linea.startsWith("@P|")) return
@@ -559,8 +613,14 @@ object Motor {
         return uri
     }
 
+    /** Con el error tal cual al lado, para «Copiar error». */
     private fun explicar(e: Exception, url: String): ErrorUsuario {
         if (e is ErrorUsuario) return e
+        val x = traducir(e, url)
+        return ErrorUsuario(x.message!!, x.sesion, "${e.javaClass.simpleName}: ${e.message.orEmpty().trim().takeLast(1500)}")
+    }
+
+    private fun traducir(e: Exception, url: String): ErrorUsuario {
         val texto = (e.message ?: "").lineSequence().lastOrNull { it.startsWith("ERROR:") }
             ?.removePrefix("ERROR:")?.trim()?.removePrefix("Postprocessing: ") ?: (e.message ?: "").trim()
         val t = texto.lowercase()

@@ -118,6 +118,7 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     if (e !is ErrorUsuario) Log.e("Atomic Download", ruta, e)
                     r.put("sesion", (e as? ErrorUsuario)?.sesion ?: JSONObject.NULL)
+                    r.put("detalle", (e as? ErrorUsuario)?.detalle ?: "${e.javaClass.simpleName}: ${e.message}")
                     r.put("error", (e as? ErrorUsuario)?.message ?: "Algo ha fallado.")
                 }
                 runOnUiThread { if (!isDestroyed) web.evaluateJavascript("responder($n, $r)", null) }

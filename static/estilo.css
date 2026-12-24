@@ -89,6 +89,14 @@ legend { font-size: 13px; margin-bottom: 8px; }
 .opciones :checked + span { background: var(--b); color: var(--n); }
 .opciones :focus-visible + span { outline: 2px solid var(--b); outline-offset: 2px; }
 #ficha .lleno { width: 100%; }
+#trozo { margin: 0 0 20px; }
+#trozo summary { padding-left: 0; }
+#trozo .fila { align-items: center; }
+#trozo label { margin: 0; padding: 0 12px; }
+#trozo label:first-child { padding-left: 0; }
+#trozo input { height: 44px; width: 0; border-right: 1px solid var(--b); }
+#trozoError { margin: 10px 0 0; padding: 6px 10px; background: var(--b); color: var(--n); }
+#copiarError { margin-top: 10px; }
 
 /* miniatura en trama de puntos: solo blanco y negro */
 .trama { position: relative; overflow: hidden; background: #000; filter: grayscale(1) contrast(30); isolation: isolate; }

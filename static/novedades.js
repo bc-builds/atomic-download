@@ -1,6 +1,14 @@
 // Lo que se cuenta una vez tras actualizar. Las nuevas, arriba y con el número siguiente.
 // «pc» y «movil»: lo que ha cambiado en cada uno; si falta, ahí no se enseña nada.
 const NOVEDADES = [
+  { n: 3, pc: [
+    'Solo un trozo: baja del 0:30 al 0:50 sin bajar el vídeo entero.',
+    'Aviso de Windows al terminar, si estás en otra ventana.',
+    'Copiar error: si algo falla, pega el detalle a quien te ayude.',
+  ], movil: [
+    'Solo un trozo: baja del 0:30 al 0:50 sin bajar el vídeo entero.',
+    'Copiar error: si algo falla, pega el detalle a quien te ayude.',
+  ] },
   { n: 2, pc: ['Si tienes Atomic Sub, cada vídeo tiene un botón para traducirlo con ella.'] },
   { n: 1, pc: [
     'GIF: en cada vídeo bajado, elige un trozo de hasta 15 segundos.',

@@ -94,10 +94,21 @@ class Icono:
         self.hacer(borrar)
 
     def avisar(self, titulo, texto):
+        """Sin el atajo no hay icono: se pone uno el rato del aviso."""
         def globo():
-            if self.icono:
-                self.icono.BalloonTipTitle, self.icono.BalloonTipText = titulo[:60], texto[:250] or " "
-                self.icono.ShowBalloonTip(5000)
+            from System.Drawing import Icon
+            from System.Windows.Forms import NotifyIcon
+            i = self.icono
+            if not i:
+                i = NotifyIcon()
+                i.Icon, i.Text = Icon(str(AQUI / "icono.ico")), NOMBRE
+                i.BalloonTipClicked += lambda *_: self.mostrar()
+                i.Visible = True
+                fin = threading.Timer(12, lambda: self.hacer(i.Dispose))
+                fin.daemon = True
+                fin.start()
+            i.BalloonTipTitle, i.BalloonTipText = titulo[:60], texto[:250] or " "
+            i.ShowBalloonTip(5000)
         self.hacer(globo)
 
 

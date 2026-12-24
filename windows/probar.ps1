@@ -93,11 +93,29 @@ try {
   # --- atajo y segundo plano
   Esperar 'vuelve su ventana' 30 { Ventana }
   if (Arranque) { throw 'Arranca con Windows sin haberlo pedido' }
+
+  # --- solo un trozo, con otra cosa delante: avisa aunque no haya atajo
+  $web = Start-Process python "-m http.server 9123 --bind 127.0.0.1 --directory `"$carpeta`"" -PassThru -WindowStyle Hidden
+  $mp4 = (Get-ChildItem $carpeta -Filter raro*.mp4 | Select-Object -First 1).Name
+  Start-Sleep 2
+  # el Windows de GitHub viene en No molestar: Win+N deja el foco en el boton que lo quita
+  Teclas 0x5B 0x4E; Start-Sleep 3; Teclas 0x0D; Start-Sleep 1; Teclas 0x1B; Start-Sleep 1
+  Teclas 0x5B 0x44; Start-Sleep 2
+  Api trabajos @{ url = "http://127.0.0.1:9123/$([uri]::EscapeDataString($mp4))"; calidad = 'max'; titulo = 'Un trozo'; trozo = @(0.5, 1.5) }
+  Esperar 'baja solo un trozo' 60 { @(Lista).Count -eq 6 -and @(Lista)[-1].estado -in 'listo', 'error' }
+  Start-Sleep 2; Captura '7-aviso-sin-atajo'
+  $t = @(Lista)[-1]
+  $f = @(Get-ChildItem -LiteralPath $carpeta -Filter '*0m00.5s-0m01.5s.mp4')
+  if ($t.estado -ne 'listo' -or $f.Count -ne 1) { throw "Trozo: $($t.error) $($t.detalle) $f" }
+  $ff = (Get-ChildItem "$app\python" -Recurse -Filter 'ffmpeg*.exe' | Select-Object -First 1).FullName
+  $dura = [regex]::Match((& $ff -hide_banner -i $f[0].FullName 2>&1 | Out-String), 'Duration: 00:00:([\d.]+)').Groups[1].Value
+  if ([math]::Abs([double]$dura - 1) -gt 0.1) { throw "El trozo dura $dura" }
+  Write-Host "ok: el trozo dura lo que tiene que durar ($dura s)"
+  Invoke-RestMethod "http://127.0.0.1:8765/api/trabajos/$($t.id)" -Method Delete | Out-Null
+  Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`"" -Wait
   Api ajustes @{ atajo = $true; calidadAtajo = 'max' }
   if ((Arranque) -notlike '*--fondo') { throw "Arranque con Windows: $(Arranque)" }
   Start-Sleep 1; Captura '7-ajustes'
-  $web = Start-Process python "-m http.server 9123 --bind 127.0.0.1 --directory `"$carpeta`"" -PassThru -WindowStyle Hidden
-  $mp4 = (Get-ChildItem $carpeta -Filter raro*.mp4 | Select-Object -First 1).Name
   (Ventana).CloseMainWindow() | Out-Null
   Esperar 'al cerrar se esconde' 15 { -not (Ventana) }
   Start-Sleep 20
@@ -105,8 +123,6 @@ try {
   Write-Host 'ok: sigue en segundo plano'
   Api ajustes @{ carpeta = "$env:USERPROFILE\Videos\Otra carpeta" }
   [Windows.Forms.Clipboard]::SetText("mira http://127.0.0.1:9123/$([uri]::EscapeDataString($mp4))")
-  # el Windows de GitHub viene en No molestar: Win+N deja el foco en el boton que lo quita
-  Teclas 0x5B 0x4E; Start-Sleep 3; Teclas 0x0D; Start-Sleep 1; Teclas 0x1B; Start-Sleep 1
   Teclas 0x11 0x12 0x44
   Start-Sleep -Milliseconds 1200; Captura '8-aviso-a'
   Esperar 'el atajo baja el enlace copiado' 60 { @(Lista).Count -eq 6 -and @(Lista | Where-Object { $_.estado -ne 'listo' }).Count -eq 0 }

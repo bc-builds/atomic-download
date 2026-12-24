@@ -19,8 +19,9 @@ from urllib.parse import urlsplit
 import imageio_ffmpeg
 import yt_dlp
 from flask import Flask, abort, jsonify, request, send_file
+from yt_dlp.downloader import external
 from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegThumbnailsConvertorPP
-from yt_dlp.utils import DownloadCancelled, PostProcessingError
+from yt_dlp.utils import DownloadCancelled, PostProcessingError, download_range_func
 
 import atomicsub
 import portapapeles
@@ -49,7 +50,7 @@ cerrojo = threading.RLock()
 cerrando = threading.Event()
 # Los pone la versión instalada (windows/escritorio.py)
 poner_atajo = None      # poner_atajo(sí o no, teclas): False si no se ha podido
-al_acabar = None        # al_acabar(trabajo), para las descargas hechas con el atajo
+al_acabar = None        # al_acabar(trabajo): el aviso de Windows
 
 
 class ErrorUsuario(Exception):
@@ -160,6 +161,32 @@ def opciones_base(navegador=None):
     return opts
 
 
+espia = threading.local()
+
+
+class PopenVigilado(external.Popen):
+    """Los trozos los baja ffmpeg y yt-dlp lo espera a ciegas: así se puede cancelar y ver cuánto lleva."""
+
+    def wait(self, timeout=None):
+        mirar = getattr(espia, "mirar", None)
+        if timeout is not None or not mirar:
+            return super().wait(timeout=timeout)
+        while True:
+            try:
+                return super().wait(timeout=0.3)
+            except subprocess.TimeoutExpired:
+                mirar()
+
+
+external.Popen = PopenVigilado
+
+
+def detalle_error(e):
+    """El error tal cual, para «Copiar error», sin tu carpeta de usuario."""
+    texto = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).replace(str(Path.home()), "~")
+    return f"{type(e).__name__}: {texto}"[:1500]
+
+
 def mensaje_error(e):
     if isinstance(e, ErrorUsuario):
         return str(e)
@@ -245,7 +272,12 @@ def identificar(trabajo):
         raise ErrorUsuario(f"Dura demasiado para Discord: como mucho {MAX_LIMITE // 60} minutos.")
 
 
-def descargar(trabajo):
+# ffmpeg no ha podido, o la web no deja saltar dentro del archivo y ha salido vacío
+SIN_TROZO = "exited with code|no llega hasta ahí|ffprobe"
+
+
+def descargar(trabajo, entero=False):
+    """entero: el trozo no se ha dejado bajar suelto; se baja todo y se recorta."""
     def progreso(d):
         if trabajo["cancelar"]:
             raise DownloadCancelled()
@@ -285,9 +317,9 @@ def descargar(trabajo):
         try:
             identificar(trabajo)
         except Exception as e:
-            trabajo.update(estado="error", error=mensaje_error(e))
+            trabajo.update(estado="error", error=mensaje_error(e), detalle=detalle_error(e))
             guardar()
-            avisar_atajo(trabajo)
+            avisar_fin(trabajo)
             return
         if trabajo["cancelar"]:
             return
@@ -306,12 +338,35 @@ def descargar(trabajo):
         "ignoreerrors": "only_download" if trabajo["cantidad"] > 1 else False,
     }
     calidad = trabajo["calidad"]
+    trozo = trabajo.get("trozo")
+    otra = False
+    avance = temporal / "avance.txt"
+
+    def mirar_trozo():
+        if trabajo["cancelar"] or cerrando.is_set():
+            espia.mirar = None  # yt-dlp mata a ffmpeg y vuelve a esperarlo
+            raise DownloadCancelled()
+        try:
+            hecho = re.findall(r"out_time_us=(\d+)", avance.read_text())
+        except OSError:
+            hecho = []
+        porcentaje = min(100, int(hecho[-1]) / 1e4 / (trozo[1] - trozo[0])) if hecho else None
+        trabajo.update(estado="bajando", fase="el trozo", porcentaje=porcentaje and round(porcentaje, 1), velocidad=None, restante=None)
+
+    if trozo or calidad == "audio":
+        # Se acaban aparte: si ya tienes ese vídeo, yt-dlp lo usaría de base, y al sacar el MP3 lo borraría
+        opts["paths"]["home"] = str(temporal / "listo")
+    if trozo and not entero:
+        opts["download_ranges"] = download_range_func(None, [tuple(trozo)])
+        opts["external_downloader_args"] = {"ffmpeg_o": ["-f", "mp4", "-progress", str(avance)]}  # el MP4 apunta dónde empieza de verdad el trozo
     if calidad == "audio":
         opts["format"] = "ba/b"
         opts["postprocessors"] = [
             {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"},
             {"key": "FFmpegMetadata", "add_infojson": False}]  # título, artista, álbum…
         opts["writethumbnail"] = True
+        if trozo and entero:
+            opts["postprocessor_args"] = {"extractaudio+ffmpeg_i": ["-ss", str(trozo[0]), "-t", str(trozo[1] - trozo[0])]}
     else:
         # A igual resolución, H.264/AAC: se reproduce en cualquier aparato.
         res = {"max": "res", "discord": "res:720"}.get(calidad, f"res:{calidad}")
@@ -319,7 +374,9 @@ def descargar(trabajo):
             opts["outtmpl"] = "%(title).150B [%(id).40B] Discord.%(ext)s"
         opts["format"] = "bv*+ba/b"
         opts["format_sort"] = [res, "fps", "vcodec:h264", "acodec:aac"]
-        opts["merge_output_format"] = "mp4/mkv"
+        opts["merge_output_format"] = "mp4" if trozo else "mp4/mkv"
+    if trozo:
+        opts["outtmpl"] = opts["outtmpl"].replace(".%(ext)s", f" {nombre_trozo(trozo)}.%(ext)s")
 
     try:
         trabajo["estado"] = "preparando"
@@ -331,24 +388,45 @@ def descargar(trabajo):
             if calidad == "audio":
                 ydl.add_post_processor(Caratula(ydl))
             else:
-                ydl.add_post_processor(CompatiblePP(ydl, conversion, LIMITE_DISCORD if calidad == "discord" else 0))
-            info = ydl.extract_info(trabajo["url"], download=True) or {}
+                ydl.add_post_processor(CompatiblePP(ydl, conversion, LIMITE_DISCORD if calidad == "discord" else 0,
+                                                    corte=trozo and f"{trozo[0]}-{trozo[1]}"))
+            temporal.mkdir(exist_ok=True)
+            espia.mirar = mirar_trozo if trozo and not entero else None
+            try:
+                info = ydl.extract_info(trabajo["url"], download=True) or {}
+            finally:
+                espia.mirar = None
         entradas = info["entries"] if "entries" in info else [info]
         archivos = [r["filepath"] for e in entradas if e
                     for r in e.get("requested_downloads") or [] if r.get("filepath")]
         archivos = [a for a in archivos if os.path.isfile(a)]
         if not archivos:
             raise ErrorUsuario("No se ha podido descargar nada de ese enlace.")
+        if trozo or calidad == "audio":
+            archivos = [str(shutil.move(a, carpeta / os.path.basename(a))) for a in archivos]
         copiar_al_terminar(trabajo, archivos)
         trabajo.update(archivos=archivos, porcentaje=100, estado="listo")
     except DownloadCancelled:
         pass  # ya no está en el muro
     except Exception as e:  # yt-dlp puede lanzar casi cualquier cosa
-        trabajo.update(estado="error", error=mensaje_error(e))
+        if trozo and not entero and re.search(SIN_TROZO, str(e)):
+            shutil.rmtree(temporal, ignore_errors=True)
+            print(f"El trozo no se deja bajar suelto: {e}", file=sys.stderr)
+            otra = True
+        else:
+            trabajo.update(estado="error", error=mensaje_error(e), detalle=detalle_error(e))
     finally:
         shutil.rmtree(temporal, ignore_errors=True)
-        guardar()
-        avisar_atajo(trabajo)
+        if not otra:
+            guardar()
+            avisar_fin(trabajo)
+    if otra:
+        descargar(trabajo, entero=True)
+
+
+def nombre_trozo(trozo):
+    """0m30s-1m05s: sin dos puntos, que Windows no los deja en los nombres."""
+    return "-".join(f"{int(s // 60)}m{s % 60:04.1f}s".replace(".0s", "s") for s in trozo)
 
 
 def hacer_gif(trabajo):
@@ -397,19 +475,20 @@ def hacer_gif(trabajo):
         copiar_al_terminar(trabajo, [str(final)])
         trabajo.update(archivos=[str(final)], porcentaje=100, estado="listo")
     except Exception as e:
-        trabajo.update(estado="error", error=mensaje_error(e))
+        trabajo.update(estado="error", error=mensaje_error(e), detalle=detalle_error(e))
     finally:
         if temporal:
             shutil.rmtree(temporal, ignore_errors=True)
         guardar()
+        avisar_fin(trabajo)
 
 
 def lanzar(trabajo):
     pool.submit(hacer_gif if trabajo.get("gif") else descargar, trabajo)
 
 
-def avisar_atajo(trabajo):
-    if al_acabar and trabajo.get("atajo") and not trabajo["cancelar"]:
+def avisar_fin(trabajo):
+    if al_acabar and not trabajo["cancelar"]:
         try:
             al_acabar(trabajo)
         except Exception as e:
@@ -468,9 +547,22 @@ def leer_calidad(datos):
     return calidad
 
 
+def leer_trozo(datos):
+    trozo = datos.get("trozo")
+    if not trozo:
+        return None
+    try:
+        desde, hasta = (round(float(x), 2) for x in trozo)
+    except (TypeError, ValueError):
+        raise ErrorUsuario("Escribe el trozo así: de 0:30 a 0:50.")
+    if not 0 <= desde < hasta < 1e6 or hasta - desde < 0.5 or datos.get("lista"):
+        raise ErrorUsuario("Ese trozo no vale: tiene que acabar después de empezar.")
+    return [desde, hasta]
+
+
 @app.errorhandler(ErrorUsuario)
 def error_usuario(e):
-    return jsonify(error=str(e)), 400
+    return jsonify(error=str(e), detalle=detalle_error(e.__cause__) if e.__cause__ else None), 400
 
 
 def publico(t):
@@ -478,7 +570,8 @@ def publico(t):
         **{k: t[k] for k in ("id", "titulo", "miniatura", "calidad", "estado", "fase", "porcentaje",
                              "velocidad", "restante", "error")},
         "archivos": [os.path.basename(a) for a in t["archivos"]],
-        "copiado": bool(t.get("copiado")),
+        "copiado": bool(t.get("copiado")), "trozo": t.get("trozo"),
+        **({"url": t["url"], "detalle": t.get("detalle")} if t["estado"] == "error" else {}),
     }
 
 
@@ -490,7 +583,16 @@ def inicio():
 @app.get("/api/config")
 def config():
     return jsonify(app="atomic-download", carpeta=str(destino()), local=es_local(),
-                   atomicSub=es_local() and atomicsub.orden() is not None)
+                   atomicSub=es_local() and atomicsub.orden() is not None,
+                   version=version_app(), motor=yt_dlp.version.__version__)
+
+
+def version_app():
+    nombre = {"win32": "Windows", "darwin": "Mac"}.get(sys.platform, "Linux")
+    try:
+        return f"{Path(__file__).with_name('version.txt').read_text(encoding='utf-8').strip()} {nombre}"
+    except OSError:
+        return f"sin instalar, {nombre}"
 
 
 @app.get("/api/ajustes")
@@ -568,7 +670,7 @@ def crear():
     mini = str(datos.get("miniatura") or "")[:2000]
     t = encolar(url, leer_calidad(datos), navegador, titulo=str(datos.get("titulo") or url)[:300],
                 miniatura=mini if re.match(r"https?://", mini) else None,
-                cantidad=2 if datos.get("lista") else 1)
+                cantidad=2 if datos.get("lista") else 1, trozo=leer_trozo(datos))
     return jsonify(publico(t)), 201
 
 
@@ -586,16 +688,17 @@ def crear_varios():
     return jsonify([publico(encolar(u, calidad, navegador, titulo=u[:300], rapida=True, tanda=tanda)) for u in urls]), 201
 
 
-def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=False, tanda=None, atajo=False):
+def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=False, tanda=None, atajo=False,
+            trozo=None):
     with cerrojo:
         for t in trabajos.values():  # la misma descarga ya en marcha: no duplicar
-            if (t["url"], t["calidad"]) == (url, calidad) and not t["cancelar"] \
+            if (t["url"], t["calidad"], t.get("trozo")) == (url, calidad, trozo) and not t["cancelar"] \
                     and t["estado"] in ACTIVOS:
                 return t
         t = {
             "id": uuid.uuid4().hex, "url": url, "calidad": calidad, "navegador": navegador,
             "titulo": titulo, "miniatura": miniatura, "cantidad": cantidad, "rapida": rapida,
-            "tanda": tanda, "copiado": False, "atajo": atajo,
+            "tanda": tanda, "copiado": False, "atajo": atajo, "trozo": trozo,
             "estado": "en cola", "fase": None, "porcentaje": None, "velocidad": None,
             "restante": None, "error": None, "archivos": [], "cancelar": False,
         }
@@ -620,7 +723,7 @@ def crear_gif(id):
             raise ErrorUsuario("Ese vídeo ya no está.")
         t = {
             **o, "id": uuid.uuid4().hex, "calidad": "gif", "gif": {"origen": o["archivos"][0], "desde": desde, "dura": dura},
-            "cantidad": 1, "rapida": False, "tanda": None, "copiado": False, "atajo": False,
+            "cantidad": 1, "rapida": False, "tanda": None, "copiado": False, "atajo": False, "avisado": False,
             "estado": "en cola", "fase": None, "porcentaje": None, "error": None, "archivos": [], "cancelar": False,
         }
         trabajos[t["id"]] = t
@@ -641,7 +744,7 @@ def reintentar(id):
             abort(404)
         if t["estado"] != "error":  # doble clic
             return jsonify(publico(t))
-        t.update(estado="en cola", error=None, fase=None, porcentaje=None, velocidad=None, restante=None,
+        t.update(estado="en cola", error=None, detalle=None, avisado=False, fase=None, porcentaje=None, velocidad=None, restante=None,
                  navegador=navegador or t["navegador"])
         guardar()
     lanzar(t)
