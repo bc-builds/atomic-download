@@ -203,7 +203,12 @@ try {
   Start-Sleep 8
   if (Ventana) { throw 'Al arrancar con Windows ensena la ventana' }
   Write-Host 'ok: arranca escondida'
-  Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`"" -Wait
+  # abrirla justo mientras arranca escondida: tiene que salir esa misma, no otra copia
+  Matar
+  Start-Process $n[1].Value $n[2].Value
+  for ($i = 0; $i -lt 600 -and -not (Responde); $i++) { Start-Sleep -Milliseconds 50 }
+  $otra = Start-Process "$app\python\Atomic Download.exe" "-I `"$app\escritorio.py`"" -PassThru
+  if (-not $otra.WaitForExit(40000)) { throw 'Abrirla mientras arranca abre otra copia' }
   Esperar 'sale al abrirla' 15 { Ventana }
   Start-Sleep 5; Captura '9-novedad'
   if ((Invoke-RestMethod http://127.0.0.1:8765/api/novedad).version -ne '99.0.1') { throw 'No ve la version nueva' }

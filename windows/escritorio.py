@@ -165,6 +165,7 @@ class Escritorio:
 
     def __init__(self, atomic):
         self.atomic, self.ventana, self.fondo, self.saliendo = atomic, None, False, False
+        self.empezada = threading.Event()  # ya tiene ventana, o se sabe que no la habrá
 
     def preparar(self, ventana):
         import fondo
@@ -174,6 +175,7 @@ class Escritorio:
         self.arranque = fondo.arrancar_con_windows
         ventana.events.closing += self.al_cerrar
         self.atomic.poner_atajo, self.atomic.al_acabar = self.poner_atajo, self.avisar_fin
+        self.empezada.set()
 
     def al_empezar(self):
         """Lo llama pywebview al arrancar. Con el atajo quitado también, para que no quede el arranque con Windows."""
@@ -208,6 +210,7 @@ class Escritorio:
                     and not ctypes.windll.user32.IsWindowVisible(ctypes.c_void_p(nativa.Handle.ToInt64())))
 
     def mostrar(self):
+        self.empezada.wait(20)  # el servidor contesta antes de que haya ventana: si no, se abriría otra copia
         if not self.ventana:
             return False
 
@@ -330,7 +333,7 @@ def pedir_que_se_muestre(puerto):
     try:
         abrir = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
         with abrir(urllib.request.Request(f"http://127.0.0.1:{puerto}/api/mostrar", data=b"{}",
-                                          headers={"Content-Type": "application/json"}), timeout=5) as r:
+                                          headers={"Content-Type": "application/json"}), timeout=25) as r:
             return json.load(r)["hecho"]
     except (OSError, ValueError):
         return False
@@ -412,6 +415,7 @@ def main(en_fondo=False):
     if abrir_ventana(f"http://localhost:{puerto}", escritorio, en_fondo):
         vida["quedan"] = 0
     escritorio.ventana = atomic.poner_atajo = atomic.al_acabar = None  # cerrada, o abierta en el navegador
+    escritorio.empezada.set()
     while vida["quedan"] > 0 or atomic.hay_activos():
         time.sleep(LATIDO)
         vida["quedan"] -= 1
