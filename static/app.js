@@ -348,7 +348,7 @@ function textoEstado(t) {
     return t.calidad === 'discord' ? 'Ajustando para que quepa en Discord' : 'Convirtiendo a MP4 para que se vea en todas partes';
   }
   return { 'en cola': 'En cola', esperando: 'Esperando al wifi', preparando: 'Preparando…', procesando: 'Montando archivo…',
-    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', gif: 'GIF', discord: 'para Discord' }[t.calidad] || t.calidad + 'p') + (t.trozo && t.calidad !== 'gif' ? ` / ${reloj(t.trozo[0])} a ${reloj(t.trozo[1])}` : '') + (t.copiado ? ' / copiado, pégalo con Ctrl+V' : ''), cancelado: 'Cancelado', error: t.error }[t.estado];
+    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', gif: 'GIF', discord: 'para Discord' }[t.calidad] || t.calidad + 'p') + (t.trozo && t.calidad !== 'gif' ? ` / ${reloj(t.trozo[0])} a ${reloj(t.trozo[1])}` : '') + (t.patrocinio > 0 ? ` / sin ${reloj(Math.round(t.patrocinio))} de patrocinio` : t.patrocinio < 0 ? ' / no he podido mirar si lleva patrocinio' : '') + (t.copiado ? ' / copiado, pégalo con Ctrl+V' : ''), cancelado: 'Cancelado', error: t.error }[t.estado];
 }
 
 function casilla(t) {
@@ -484,6 +484,7 @@ async function cargarAjustes() {
   $('rapida').value = a.rapida ?? '';
   $('soloWifi').checked = !!a.soloWifi;
   $('copiar').checked = !!a.copiar;
+  $('sinPatrocinio').checked = !!a.sinPatrocinio;
   $('ajustesMovil').hidden = !nativo;
   $('ajusteCopiar').hidden = a.copiar == null;
   $('ajusteAtajo').hidden = a.atajo == null;
@@ -492,13 +493,13 @@ async function cargarAjustes() {
   $('calidadAtajo').value = a.calidadAtajo ?? '1080';
   $('teclas').textContent = a.teclas;
   $('textoAtajo').textContent = `${a.teclas} baja el enlace copiado, sin abrir la app`;
-  $('ajustes').hidden = !nativo && a.copiar == null;
+  $('ajustes').hidden = false;
   $('ajustes').open = !nativo;   // en el PC son pocos: a la vista
 }
 $('ajustes').addEventListener('change', async ev => {
   const e = ev.target;
   try {
-    await api('/api/ajustes', 'POST', nativo ? { rapida: $('rapida').value, soloWifi: $('soloWifi').checked }
+    await api('/api/ajustes', 'POST', nativo ? { rapida: $('rapida').value, soloWifi: $('soloWifi').checked, sinPatrocinio: $('sinPatrocinio').checked }
       : { [e.id]: e.type === 'checkbox' ? e.checked : e.value });
     avisar();
   } catch (err) { avisar(err.message); }

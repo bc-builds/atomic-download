@@ -41,6 +41,8 @@ class Trabajo(
     @Volatile var error: String? = null
     @Volatile var sesion: String? = null
     @Volatile var detalle: String? = null
+    /** Segundos de patrocinio quitados; -1 si no se ha podido mirar */
+    @Volatile var patrocinio: Double? = null
     @Volatile var cancelado = false
     /** «Bajar ya»: no esperar al wifi */
     @Volatile var conDatos = false
@@ -60,6 +62,7 @@ class Trabajo(
         .put("sesion", sesion ?: JSONObject.NULL)
         .put("archivos", JSONArray(archivos.map { it.first }))
         .put("trozo", trozo?.let { JSONArray(listOf(it.first, it.second)) } ?: JSONObject.NULL)
+        .put("patrocinio", patrocinio ?: JSONObject.NULL)
         .put("detalle", detalle ?: JSONObject.NULL).put("url", url)
 
     fun paraGuardar() = json().put("lista", lista).put("rapida", rapida)
@@ -77,6 +80,7 @@ class Trabajo(
                 error = texto("error")
                 sesion = texto("sesion")
                 detalle = texto("detalle")
+                patrocinio = o.optDouble("patrocinio").takeIf { !it.isNaN() }
                 archivos = (0 until uris.length()).map { nombres.getString(it) to Uri.parse(uris.getString(it)) }
                 if (activo) {
                     estado = "error"
@@ -573,6 +577,9 @@ object Motor {
             if (corte != null && !entero)  // lo baja ffmpeg: que vaya contando cuánto lleva
                 p.addOption("--download-sections", "*$corte")
                     .addOption("--downloader-args", "ffmpeg_o:-f mp4 -nostats -progress pipe:1")
+            // con «solo un trozo» eliges tú lo que quieres. Va el primero: antes de convertir nada
+            if (corte == null && Ajustes.sinPatrocinio(ctx)) 
+                p.addOption("--use-postprocessor", if (t.calidad == "audio") "SinPatrocinio:audio=1" else "SinPatrocinio")
             if (t.calidad == "audio") {
                 if (t.trozo != null && entero)
                     p.addOption("--postprocessor-args", "ExtractAudio+ffmpeg_i:-ss ${t.trozo.first} -t ${t.trozo.second - t.trozo.first}")
@@ -609,6 +616,10 @@ object Motor {
         if (linea.startsWith("@M")) {
             t.estado = "procesando"
             t.fase = null
+            return
+        }
+        if (linea.startsWith("@S|")) {
+            t.patrocinio = linea.substring(3).trim().toDoubleOrNull()
             return
         }
         if (linea.startsWith("@C|")) {

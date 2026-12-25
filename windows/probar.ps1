@@ -94,6 +94,11 @@ try {
   Esperar 'vuelve su ventana' 30 { Ventana }
   if (Arranque) { throw 'Arranca con Windows sin haberlo pedido' }
 
+  # --- patrocinios, con SponsorBlock de verdad
+  & "$app\python\python.exe" windows\patrocinio.py $app
+  if ($LASTEXITCODE) { throw 'patrocinio.py' }
+  Write-Host 'ok: quita el patrocinio'
+
   # --- buscar en YouTube de verdad. A veces YouTube no deja a GitHub: se apunta, no es un fallo de la app
   try {
     $r = (Invoke-WebRequest http://127.0.0.1:8765/api/buscar -Method Post -ContentType application/json -Body '{"texto":"big buck bunny"}' -TimeoutSec 60).Content

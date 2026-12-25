@@ -20,7 +20,8 @@ import imageio_ffmpeg
 import yt_dlp
 from flask import Flask, abort, jsonify, request, send_file
 from yt_dlp.downloader import external
-from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegPostProcessor, FFmpegThumbnailsConvertorPP
+from yt_dlp.postprocessor import (
+    EmbedThumbnailPP, FFmpegExtractAudioPP, FFmpegMetadataPP, FFmpegPostProcessor, FFmpegThumbnailsConvertorPP)
 from yt_dlp.utils import DownloadCancelled, PostProcessingError, download_range_func
 
 import atomicplayer
@@ -28,7 +29,7 @@ import atomicsub
 import portapapeles
 
 sys.path.append(str(Path(__file__).resolve().parent / "complementos"))
-from yt_dlp_plugins.postprocessor.compatible import MAX_LIMITE, SIN_CONSOLA, CompatiblePP  # noqa: E402
+from yt_dlp_plugins.postprocessor.compatible import MAX_LIMITE, SIN_CONSOLA, CompatiblePP, SinPatrocinioPP  # noqa: E402
 
 CARPETA = Path(os.environ.get("ATOMIC_DOWNLOAD_CARPETA", Path.home() / "Downloads" / "Atomic Download"))
 HISTORIAL = Path(os.environ.get("ATOMIC_DOWNLOAD_HISTORIAL", Path.home() / ".atomic-download" / "historial.json"))
@@ -114,6 +115,7 @@ def leer_ajustes():
         "atajo": a.get("atajo", False) if poner_atajo else None,
         "calidadAtajo": a.get("calidadAtajo", "1080"),
         "teclas": a.get("teclas", "Ctrl+Alt+D"),
+        "sinPatrocinio": a.get("sinPatrocinio", False),
     }
 
 
@@ -344,6 +346,9 @@ def descargar(trabajo, entero=False):
             raise DownloadCancelled()
         trabajo.update(estado="procesando", fase="conversión", porcentaje=round(porcentaje, 1))
 
+    def contar(segundos):
+        trabajo["patrocinio"] = segundos
+
     if trabajo["cancelar"]:
         return
     if trabajo.get("rapida"):
@@ -387,7 +392,10 @@ def descargar(trabajo, entero=False):
         porcentaje = min(100, int(hecho[-1]) / 1e4 / (trozo[1] - trozo[0])) if hecho else None
         trabajo.update(estado="bajando", fase="el trozo", porcentaje=porcentaje and round(porcentaje, 1), velocidad=None, restante=None)
 
-    if trozo or calidad == "audio":
+    # con «solo un trozo» eliges tú lo que quieres
+    sin_patrocinio = leer_ajustes()["sinPatrocinio"] and not trozo
+    aparte = trozo or calidad == "audio" or sin_patrocinio
+    if aparte:
         # Se acaban aparte: si ya tienes ese vídeo, yt-dlp lo usaría de base, y al sacar el MP3 lo borraría
         opts["paths"]["home"] = str(temporal / "listo")
     if trozo and not entero:
@@ -397,9 +405,6 @@ def descargar(trabajo, entero=False):
         opts["external_downloader_args"] = {"ffmpeg_o": ["-f", "mp4", "-progress", str(avance)]}  # el MP4 apunta dónde empieza de verdad el trozo
     if calidad == "audio":
         opts["format"] = "ba/b"
-        opts["postprocessors"] = [
-            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"},
-            {"key": "FFmpegMetadata", "add_infojson": False}]  # título, artista, álbum…
         opts["writethumbnail"] = True
         if trozo and entero:
             opts["postprocessor_args"] = {"extractaudio+ffmpeg_i": ["-ss", str(trozo[0]), "-t", str(trozo[1] - trozo[0])]}
@@ -421,11 +426,15 @@ def descargar(trabajo, entero=False):
         except OSError:
             raise ErrorUsuario(f"No encuentro la carpeta {carpeta}. ¿Está conectado el disco?")
         with yt_dlp.YoutubeDL(opts) as ydl:
+            if sin_patrocinio:
+                ydl.add_post_processor(SinPatrocinioPP(ydl, contar, calidad == "audio"))
             if calidad == "audio":
+                ydl.add_post_processor(FFmpegExtractAudioPP(ydl, "mp3", "0"))
+                ydl.add_post_processor(FFmpegMetadataPP(ydl, add_infojson=False))  # título, artista, álbum…
                 ydl.add_post_processor(Caratula(ydl))
             else:
                 ydl.add_post_processor(CompatiblePP(ydl, conversion, LIMITE_DISCORD if calidad == "discord" else 0,
-                                                    corte=trozo and f"{trozo[0]}-{trozo[1]}"))
+                                                    corte=trozo and f"{trozo[0]}-{trozo[1]}", contar=contar))
             temporal.mkdir(exist_ok=True)
             espia.mirar = mirar_trozo if trozo and not entero else None
             try:
@@ -438,7 +447,7 @@ def descargar(trabajo, entero=False):
         archivos = [a for a in archivos if os.path.isfile(a)]
         if not archivos:
             raise ErrorUsuario("No se ha podido descargar nada de ese enlace.")
-        if trozo or calidad == "audio":
+        if aparte:
             archivos = [str(shutil.move(a, carpeta / os.path.basename(a))) for a in archivos]
         copiar_al_terminar(trabajo, archivos)
         trabajo.update(archivos=archivos, porcentaje=100, estado="listo")
@@ -611,7 +620,7 @@ def publico(t):
         **{k: t[k] for k in ("id", "titulo", "miniatura", "calidad", "estado", "fase", "porcentaje",
                              "velocidad", "restante", "error")},
         "archivos": [os.path.basename(a) for a in t["archivos"]],
-        "copiado": bool(t.get("copiado")), "trozo": t.get("trozo"),
+        "copiado": bool(t.get("copiado")), "trozo": t.get("trozo"), "patrocinio": t.get("patrocinio"),
         **({"url": t["url"], "detalle": t.get("detalle")} if t["estado"] == "error" else {}),
     }
 
@@ -647,8 +656,8 @@ def cambiar_ajustes():
     datos = request.get_json()
     if not es_local():
         abort(403)
-    if not isinstance(datos, dict) or not datos.keys() <= {"copiar", "atajo", "calidadAtajo", "teclas", "carpeta"} \
-            or not all(isinstance(datos[k], bool) for k in ("copiar", "atajo") if k in datos):
+    if not isinstance(datos, dict) or not datos.keys() <= {"copiar", "atajo", "calidadAtajo", "teclas", "carpeta", "sinPatrocinio"} \
+            or not all(isinstance(datos[k], bool) for k in ("copiar", "atajo", "sinPatrocinio") if k in datos):
         raise ErrorUsuario("Petición incorrecta.")
     if "calidadAtajo" in datos:
         datos["calidadAtajo"] = leer_calidad({"calidad": datos["calidadAtajo"]})

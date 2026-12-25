@@ -24,6 +24,9 @@ Si en vez de un enlace escribes palabras, busca en YouTube y eliges de la lista.
 
 «Solo un trozo» baja nada más que el rato que elijas, del 0:30 al 0:50 por ejemplo. Si la web no deja leerlo a trozos, baja todo y lo recorta.
 
+«Quitar los patrocinios» (en Ajustes) corta de los vídeos de YouTube los ratos de publicidad que la gente ha marcado en
+[SponsorBlock](https://sponsor.ajay.app/) (datos con licencia CC BY-NC-SA 4.0). Si el vídeo no hace falta convertirlo, puede quedar algún segundo.
+
 «Para Discord» ajusta además el vídeo para que pese menos de 10 MB, el límite de las cuentas gratis (hasta 8 minutos).
 
 En Windows, lo que acaba de bajar se queda copiado: en Discord basta con Ctrl+V. Se quita en Ajustes.
