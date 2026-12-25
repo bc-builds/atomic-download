@@ -238,7 +238,7 @@ class Escritorio:
                 return self.icono.avisar("No hay ningún enlace copiado", f"Copia el enlace del vídeo y pulsa otra vez {self.atajo.teclas}.")
             tanda, calidad = a.uuid.uuid4().hex, a.leer_ajustes()["calidadAtajo"]
             for u in urls:
-                a.encolar(u, calidad, None, titulo=u[:300], rapida=True, tanda=tanda, atajo=True)
+                a.encolar(u, "audio" if a.es_spotify(u) else calidad, None, titulo=u[:300], rapida=True, tanda=tanda, atajo=True)
             self.icono.avisar("Bajando" if len(urls) == 1 else f"Bajando {len(urls)}", "Te aviso cuando esté.")
         except Exception:
             traceback.print_exc()

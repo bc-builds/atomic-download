@@ -195,6 +195,7 @@ def mensaje_error(e):
     if isinstance(e, ErrorUsuario):
         return str(e)
     texto = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).removeprefix("ERROR: ").removeprefix("Postprocessing: ").strip()
+    texto = re.sub(r"^\[spotify\] \S+: ", "", texto)
     t = texto.lower()
     pistas = [
         ("drm", "Este vídeo tiene protección DRM y no se puede descargar."),
@@ -215,6 +216,10 @@ def mensaje_error(e):
     return texto[:300] or "Algo ha fallado."
 
 
+def es_spotify(url):
+    return bool(re.match(r"https?://open\.spotify\.com/", url or ""))
+
+
 def analizar(url, navegador):
     with yt_dlp.YoutubeDL({**opciones_base(navegador), "extract_flat": "in_playlist"}) as ydl:
         info = ydl.extract_info(url, download=False)
@@ -231,6 +236,7 @@ def analizar(url, navegador):
             "cantidad": len(entradas),
             "total": info.get("playlist_count"),
             "entradas": elegibles(entradas),
+            "musica": info.get("atomic_musica"),  # solo Spotify
             "calidades": CALIDADES_LISTA,
         }
     # La calidad es el lado corto, como la entiende yt-dlp: un vertical de 1080x1920 es 1080p
@@ -243,6 +249,7 @@ def analizar(url, navegador):
     alturas = {f["res"] for f in formatos if f["res"] and f["video"] != "none"}
     return {
         "titulo": info.get("title") or url,
+        **({"url": info["webpage_url"]} if es_spotify(info.get("webpage_url")) else {}),  # ya lleva cuál es en YouTube
         "autor": info.get("uploader") or info.get("extractor_key"),
         "miniatura": info.get("thumbnail"),
         "duracion": info.get("duration"),
@@ -261,6 +268,7 @@ def resumen(e):
         "titulo": e.get("title") or e.get("id") or e.get("url"),
         "autor": e.get("channel") or e.get("uploader"), "duracion": e.get("duration"),
         "visitas": e.get("view_count"), "directo": e.get("live_status") == "is_live",
+        "duda": e.get("duda"),  # Spotify: el vídeo que ha salido, si no está claro que sea la canción
         # las que da YouTube llevan firma y tamaños raros; esta existe siempre
         "miniatura": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg" if youtube else minis[-1] if minis else None,
     }
@@ -704,7 +712,7 @@ def comprobar_carpeta(ruta):
 def info():
     _, url, navegador = leer_peticion()
     try:
-        return jsonify(url=url, **analizar(url, navegador))
+        return jsonify({"url": url, **analizar(url, navegador)})
     except Exception as e:
         raise ErrorUsuario(mensaje_error(e)) from e
 

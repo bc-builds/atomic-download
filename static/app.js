@@ -116,10 +116,15 @@ const ocupado = si => { $('analizar').disabled = si; $('analizar').textContent =
 async function analizar(url) {
   const navegador = $('navegador').value;
   ocupado(true);
+  const musica = /^(https?:\/\/)?([\w-]+\.)*spotify\./.test(enlaces(url)[0] ?? url.trim());
+  if (musica) avisar('Buscando las canciones en YouTube. Con una lista larga tarda un poco.');
   try {
     video = { ...await api('/api/info', 'POST', { url, navegador }), navegador };
-    const e = video.entradas;
-    if (e) ensenar(`${video.titulo} / ${video.total > video.cantidad ? `los ${e.length} primeros de ${video.total}` : `${e.length} vídeos`}`, e, navegador, true);
+    if (musica) { avisar(); video.musica ??= {}; }
+    const e = video.entradas, m = video.musica;
+    if (e && m) ensenar([video.titulo, m.tope ? `las ${e.length} primeras, Spotify no enseña más` : `${e.length} canciones`,
+      m.dudosas && `${m.dudosas} ${m.dudosas > 1 ? 'dudosas' : 'dudosa'} sin marcar`, m.faltan && `${m.faltan} sin encontrar`].filter(Boolean).join(' / '), e, navegador, true);
+    else if (e) ensenar(`${video.titulo} / ${video.total > video.cantidad ? `los ${e.length} primeros de ${video.total}` : `${e.length} vídeos`}`, e, navegador, true);
     else mostrar();
   } catch (e) { avisar(e.message, e.sesion, () => analizar(url), { url, error: e.message, detalle: e.detalle }); }
   ocupado(false);
@@ -151,11 +156,11 @@ function ensenar(titulo, lista, navegador, deLista) {
     li.innerHTML = '<label class="marca"><input type="checkbox"></label><button type="button" class="resultado">' +
       '<span class="trama"><img alt="" loading="lazy" referrerpolicy="no-referrer"></span><span><b></b><small></small></span></button>';
     const marca = li.querySelector('input'), b = li.querySelector('button'), img = li.querySelector('img');
-    marca.checked = deLista;
+    marca.checked = deLista && !v.duda;
     marca.setAttribute('aria-label', `Marcar ${v.titulo}`);
     if (v.miniatura) ponerFoto(img, v.miniatura, () => img.remove()); else img.remove();
     li.querySelector('b').textContent = v.titulo;
-    li.querySelector('small').textContent = [v.autor, v.directo ? 'en directo' : duracion(v.duracion),
+    li.querySelector('small').textContent = [v.duda ? `dudosa, sale «${v.duda}»` : v.autor, v.directo ? 'en directo' : duracion(v.duracion),
       v.visitas != null && `${cuantas(v.visitas)} visitas`].filter(Boolean).join(' / ');
     b.onclick = async () => {
       if (deLista) { marca.checked = !marca.checked; return contarMarcados(); }
@@ -169,6 +174,7 @@ function ensenar(titulo, lista, navegador, deLista) {
     return li;
   }));
   try { $('calidadTanda').value = localStorage.calidadTanda || '1080'; } catch { $('calidadTanda').value = '1080'; }
+  if (deLista && video.musica) $('calidadTanda').value = 'audio';
   contarMarcados();
   $('resultados').hidden = false;
   $('resultados').querySelector('ul').scrollTop = 0;
@@ -308,7 +314,7 @@ function pintarCalidades() {
     ['discord', 'Para Discord (10 MB)'], ['audio', 'Solo audio (MP3)']]
     .filter(([v]) => v !== 'discord' || (video.cantidad === 1 && !(dura > 480)));   // más largo no cabe
   // por encima de 1080p no hay H.264: Discord y compañía no siempre lo reproducen
-  const porDefecto = video.calidades[0] > 1080 || video.varios ? String(video.calidades.find(c => c <= 1080) ?? 'max') : 'max';
+  const porDefecto = video.musica ? 'audio' : video.calidades[0] > 1080 || video.varios ? String(video.calidades.find(c => c <= 1080) ?? 'max') : 'max';
   $('calidades').replaceChildren(...opciones.map(([valor, texto]) => {
     const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span');
     Object.assign(r, { type: 'radio', name: 'calidad', value: valor, checked: valor === (opciones.some(o => o[0] === elegida) ? elegida : porDefecto) });

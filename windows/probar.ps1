@@ -114,10 +114,22 @@ try {
       $lista = $id; break
     } catch { Write-Host "lista real: $id no. $_ $($_.ErrorDetails.Message)" }
   }
+  # --- Spotify de verdad; tambien se apunta sin mas
+  foreach ($u in 'album/4yP0hdKOZPNshxUOjY0cZj', 'playlist/37i9dQZF1DX4o1oenSJRJd', 'playlist/78Lg6HmUqlTnmipvNxc536', 'artist/0gxyHStUsqpMadRV0Di1Qt', 'track/4cOdK2wGLETKBW3PvgPWqT') {
+    try {
+      $c = Get-Date
+      $r = (Invoke-WebRequest http://127.0.0.1:8765/api/info -Method Post -ContentType application/json -Body "{`"url`":`"https://open.spotify.com/$u`"}" -TimeoutSec 120).Content | ConvertFrom-Json
+      Write-Host "spotify: $u $($r.titulo), $($r.cantidad); $($r.musica | ConvertTo-Json -Compress) en $([int]((Get-Date) - $c).TotalSeconds) s $($r.url)"
+      $r.entradas | Where-Object duda | ForEach-Object { Write-Host "spotify dudosa: $($_.titulo) => $($_.duda) ($($_.duracion) s)" }
+      $r.entradas | Select-Object -First 3 | ForEach-Object { Write-Host "spotify sale: $($_.titulo) => $($_.autor) $($_.duracion) s" }
+    } catch { Write-Host "spotify: $u no. $_ $($_.ErrorDetails.Message)" }
+  }
   [V]::SetForegroundWindow((Ventana).MainWindowHandle) | Out-Null; Start-Sleep 1
   [Windows.Forms.SendKeys]::SendWait('^abig buck bunny{ENTER}'); Start-Sleep 12; Captura '7-busqueda'
   [Windows.Forms.SendKeys]::SendWait("^ahttps://www.youtube.com/playlist?list=$lista{ENTER}"); Start-Sleep 12
   [Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{TAB}'); Start-Sleep 1; Captura '7-lista'
+  [V]::SetForegroundWindow((Ventana).MainWindowHandle) | Out-Null; Start-Sleep 1
+  [Windows.Forms.SendKeys]::SendWait('+{TAB}+{TAB}+{TAB}+{TAB}+{TAB}^ahttps://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj{ENTER}'); Start-Sleep 15; Captura '7-spotify'
 
   # --- solo un trozo, con otra cosa delante: avisa aunque no haya atajo
   $web = Start-Process python "-m http.server 9123 --bind 127.0.0.1 --directory `"$carpeta`"" -PassThru -WindowStyle Hidden

@@ -11,12 +11,13 @@ class CompartirActivity : Activity() {
         super.onCreate(estado)
         val texto = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
         val calidad = Ajustes.rapida(this)
-        if (calidad.isEmpty()) {
+        // un disco o una lista de Spotify: mejor ver las canciones antes
+        if (calidad.isEmpty() || Regex("spotify\\.com/\\S*(album|playlist|artist)/").containsMatchIn(texto)) {
             startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND)
                 .putExtra(Intent.EXTRA_TEXT, texto).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } else {
             val aviso = try {
-                Motor.rapida(texto, calidad)
+                Motor.rapida(texto, if ("spotify." in texto) "audio" else calidad)
                 "Bajando con Atomic Download"
             } catch (e: ErrorUsuario) {
                 e.message

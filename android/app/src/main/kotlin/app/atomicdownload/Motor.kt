@@ -167,10 +167,11 @@ object Motor {
     private fun complementos() = File(ctx.noBackupFilesDir, "complementos")
 
     private fun copiarComplementos() {
-        val ruta = "yt_dlp_plugins/postprocessor/compatible.py"
-        val f = File(complementos(), "atomic/$ruta")  // yt-dlp busca un nivel más abajo de la carpeta que se le da
-        f.parentFile!!.mkdirs()
-        ctx.assets.open(ruta).use { de -> f.outputStream().use { de.copyTo(it) } }
+        for (ruta in listOf("yt_dlp_plugins/postprocessor/compatible.py", "yt_dlp_plugins/extractor/spotify.py")) {
+            val f = File(complementos(), "atomic/$ruta")  // yt-dlp busca un nivel más abajo de la carpeta que se le da
+            f.parentFile!!.mkdirs()
+            ctx.assets.open(ruta).use { de -> f.outputStream().use { de.copyTo(it) } }
+        }
     }
 
     // ---------- historial ----------
@@ -287,6 +288,7 @@ object Motor {
             .addOption("--playlist-items", "1-$MAX_LISTA")
             .addOption("--socket-timeout", 20)
             .addOption("--no-warnings")
+            .addOption("--plugin-dirs", complementos().absolutePath)
     }
 
     /** Ejecuta yt-dlp con tus sesiones abiertas, sin dejar las cookies sueltas después. */
@@ -325,6 +327,7 @@ object Motor {
             .put("titulo", dato("title", "id", "url")).put("autor", dato("channel", "uploader"))
             .put("duracion", dato("duration")).put("visitas", dato("view_count"))
             .put("directo", e.optString("live_status") == "is_live")
+            .put("duda", dato("duda"))  // Spotify: el vídeo que ha salido, si no está claro que sea la canción
             .put("miniatura", if (youtube) "https://i.ytimg.com/vi/${e.getString("id")}/mqdefault.jpg" else mini ?: JSONObject.NULL)
     }
 
@@ -361,6 +364,7 @@ object Motor {
                 .put("cantidad", entradas.size)
                 .put("total", info.opt("playlist_count"))
                 .put("entradas", elegibles(entradas) ?: JSONObject.NULL)
+                .put("musica", info.opt("atomic_musica"))  // solo Spotify
                 .put("calidades", JSONArray(CALIDADES_LISTA))
         }
         // La calidad es el lado corto, como la entiende yt-dlp: un vertical de 1080x1920 es 1080p
@@ -375,7 +379,8 @@ object Motor {
         }
         val alturas = formatos.filter { it.optString("video") != "none" && !it.isNull("res") }
             .map { it.getInt("res") }.distinct().sortedDescending()
-        return JSONObject().put("url", url)
+        // la de Spotify ya lleva cuál es en YouTube
+        return JSONObject().put("url", texto(info, "webpage_url")?.takeIf { it.startsWith("https://open.spotify.com/") } ?: url)
             .put("titulo", texto(info, "title") ?: url)
             .put("autor", texto(info, "uploader", "extractor_key"))
             .put("miniatura", texto(info, "thumbnail"))
@@ -572,7 +577,6 @@ object Motor {
                 .addOption("--progress-template", PROGRESO)
                 .addOption("--progress-template", "postprocess:@M")
                 .addOption("--concurrent-fragments", 4)
-                .addOption("--plugin-dirs", complementos().absolutePath)
             val corte = t.trozo?.let { "${it.first}-${it.second}" }
             if (corte != null && !entero)  // lo baja ffmpeg: que vaya contando cuánto lleva
                 p.addOption("--download-sections", "*$corte")
@@ -686,7 +690,8 @@ object Motor {
 
     private fun traducir(e: Exception, url: String): ErrorUsuario {
         val texto = (e.message ?: "").lineSequence().lastOrNull { it.startsWith("ERROR:") }
-            ?.removePrefix("ERROR:")?.trim()?.removePrefix("Postprocessing: ") ?: (e.message ?: "").trim()
+            ?.removePrefix("ERROR:")?.trim()?.removePrefix("Postprocessing: ")
+            ?.replace(Regex("^\\[spotify] \\S+: "), "") ?: (e.message ?: "").trim()
         val t = texto.lowercase()
         if (listOf("sign in", "log in", "login", "logged-in", "authentication", "--cookies").any { it in t } && "drm" !in t) {
             val sitio = Sesiones.sitioDe(url)
