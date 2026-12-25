@@ -118,7 +118,9 @@ async function analizar(url) {
   ocupado(true);
   try {
     video = { ...await api('/api/info', 'POST', { url, navegador }), navegador };
-    mostrar();
+    const e = video.entradas;
+    if (e) ensenar(`${video.titulo} / ${video.total > video.cantidad ? `los ${e.length} primeros de ${video.total}` : `${e.length} vídeos`}`, e, navegador, true);
+    else mostrar();
   } catch (e) { avisar(e.message, e.sesion, () => analizar(url), { url, error: e.message, detalle: e.detalle }); }
   ocupado(false);
 }
@@ -132,32 +134,75 @@ async function buscarVideos() {
   $('resultados').hidden = true;
   ocupado(true);
   try {
-    const lista = await api('/api/buscar', 'POST', { texto, navegador: $('navegador').value });
-    $('encontrado').textContent = lista.length ? `«${texto}» en YouTube` : `Nada en YouTube con «${texto}»`;
-    $('resultados').querySelector('ul').replaceChildren(...lista.map(v => {
-      const li = document.createElement('li'), b = document.createElement('button');
-      b.type = 'button'; b.className = 'resultado';
-      b.innerHTML = '<span class="trama"><img alt="" loading="lazy" referrerpolicy="no-referrer"></span><span><b></b><small></small></span>';
-      ponerFoto(b.querySelector('img'), v.miniatura, () => b.querySelector('img').remove());
-      b.querySelector('b').textContent = v.titulo;
-      b.querySelector('small').textContent = [v.autor, v.directo ? 'en directo' : duracion(v.duracion),
-        v.visitas != null && `${cuantas(v.visitas)} visitas`].filter(Boolean).join(' / ');
-      b.onclick = async () => {
-        if ($('analizar').disabled) return;
-        document.querySelector('.resultado.elegido')?.classList.remove('elegido');
-        b.classList.add('elegido');
-        avisar(); $('ficha').hidden = true;
-        await analizar(v.url);
-        ($('ficha').hidden ? $('aviso') : $('ficha')).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      };
-      li.append(b);
-      return li;
-    }));
-    $('resultados').hidden = false;
-    $('resultados').querySelector('ul').scrollTop = 0;
+    const navegador = $('navegador').value, lista = await api('/api/buscar', 'POST', { texto, navegador });
+    ensenar(lista.length ? `«${texto}» en YouTube` : `Nada en YouTube con «${texto}»`, lista, navegador, false);
   } catch (e) { avisar(e.message, e.sesion, buscarVideos, { url: `buscar «${texto}»`, error: e.message, detalle: e.detalle }); }
   ocupado(false);
 }
+
+// ---- vídeos para elegir: los de una búsqueda, o los de una lista (que salen ya marcados) ----
+let elegir = { lista: [], navegador: '' };
+
+function ensenar(titulo, lista, navegador, deLista) {
+  elegir = { lista, navegador, deLista };
+  $('encontrado').textContent = titulo;
+  $('resultados').querySelector('ul').replaceChildren(...lista.map(v => {
+    const li = document.createElement('li');
+    li.innerHTML = '<label class="marca"><input type="checkbox"></label><button type="button" class="resultado">' +
+      '<span class="trama"><img alt="" loading="lazy" referrerpolicy="no-referrer"></span><span><b></b><small></small></span></button>';
+    const marca = li.querySelector('input'), b = li.querySelector('button'), img = li.querySelector('img');
+    marca.checked = deLista;
+    marca.setAttribute('aria-label', `Marcar ${v.titulo}`);
+    if (v.miniatura) ponerFoto(img, v.miniatura, () => img.remove()); else img.remove();
+    li.querySelector('b').textContent = v.titulo;
+    li.querySelector('small').textContent = [v.autor, v.directo ? 'en directo' : duracion(v.duracion),
+      v.visitas != null && `${cuantas(v.visitas)} visitas`].filter(Boolean).join(' / ');
+    b.onclick = async () => {
+      if (deLista) { marca.checked = !marca.checked; return contarMarcados(); }
+      if ($('analizar').disabled) return;
+      document.querySelector('.resultado.elegido')?.classList.remove('elegido');
+      b.classList.add('elegido');
+      avisar(); $('ficha').hidden = true;
+      await analizar(v.url);
+      ($('ficha').hidden ? $('aviso') : $('ficha')).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+    return li;
+  }));
+  try { $('calidadTanda').value = localStorage.calidadTanda || '1080'; } catch { $('calidadTanda').value = '1080'; }
+  contarMarcados();
+  $('resultados').hidden = false;
+  $('resultados').querySelector('ul').scrollTop = 0;
+}
+const marcas = () => [...$('resultados').querySelectorAll('li input')];
+function contarMarcados() {
+  const n = marcas().filter(m => m.checked).length;
+  $('tanda').hidden = !n && !elegir.deLista;
+  $('todos').textContent = n === elegir.lista.length ? 'Quitar todos' : 'Marcar todos';
+  $('bajarTanda').textContent = n ? `Descargar ${n} ↓` : 'Marca alguno';
+  $('bajarTanda').disabled = !n;
+}
+$('resultados').addEventListener('change', ev => {
+  if (ev.target === $('calidadTanda')) try { localStorage.calidadTanda = ev.target.value; } catch { /* da igual */ }
+  contarMarcados();
+});
+$('todos').onclick = () => {
+  const poner = marcas().some(m => !m.checked);
+  marcas().forEach(m => { m.checked = poner; });
+  contarMarcados();
+};
+$('tanda').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const videos = elegir.lista.filter((v, i) => marcas()[i].checked).map(({ url, titulo, miniatura }) => ({ url, titulo, miniatura }));
+  avisar();
+  $('bajarTanda').disabled = true;
+  try {
+    await api('/api/varios', 'POST', { videos, calidad: $('calidadTanda').value, navegador: elegir.navegador });
+    marcas().forEach(m => { m.checked = false; });   // la lista se queda, por si quieres más
+    await refrescar();
+    $('descargas').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) { avisar(e.message); }
+  contarMarcados();
+});
 $('cerrarResultados').onclick = () => { $('resultados').hidden = true; };
 // pegar = buscar directamente. A mano, porque un campo de una línea juntaría los enlaces sin espacio
 $('url').addEventListener('paste', ev => {

@@ -68,6 +68,18 @@
     <section id="resultados" aria-labelledby="encontrado" hidden>
       <div class="cabeza"><h2 id="encontrado" role="status"></h2><button type="button" class="accion" id="cerrarResultados">Cerrar</button></div>
       <ul></ul>
+      <form id="tanda" hidden>
+        <button type="button" class="accion" id="todos"></button>
+        <select id="calidadTanda" aria-label="Calidad">
+          <option value="max">Máxima</option>
+          <option value="1080">1080p</option>
+          <option value="720">720p</option>
+          <option value="480">480p</option>
+          <option value="discord">Para Discord (10 MB)</option>
+          <option value="audio">Solo audio (MP3)</option>
+        </select>
+        <button class="lleno" id="bajarTanda"></button>
+      </form>
     </section>
     <details id="ajustes" hidden>
       <summary>Ajustes</summary>

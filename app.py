@@ -38,9 +38,9 @@ ACTIVOS = ("en cola", "preparando", "bajando", "procesando")
 NAVEGADORES = {"chrome", "firefox", "edge", "brave", "safari", "opera", "vivaldi", "chromium"}
 CALIDADES_LISTA = [2160, 1440, 1080, 720, 480, 360]
 MAX_BUSCAR = 20
-MAX_LISTA = 50
+MAX_LISTA = 100
 MAX_RAPIDA = 10
-MAX_ENLACES = 50
+MAX_ENLACES = 100
 LIMITE_DISCORD = 9_500_000  # deja 10 MB en las cuentas gratis
 MAX_GIF = 15  # segundos
 TAMANOS_GIF = [(540, 15), (480, 12), (400, 12), (320, 10), (240, 8), (160, 8)]  # lado largo y fotogramas por segundo
@@ -226,6 +226,8 @@ def analizar(url, navegador):
             "miniatura": mini[-1].get("url"),
             "duracion": None,
             "cantidad": len(entradas),
+            "total": info.get("playlist_count"),
+            "entradas": elegibles(entradas),
             "calidades": CALIDADES_LISTA,
         }
     # La calidad es el lado corto, como la entiende yt-dlp: un vertical de 1080x1920 es 1080p
@@ -247,17 +249,33 @@ def analizar(url, navegador):
     }
 
 
+def resumen(e):
+    """Lo que se enseña de un vídeo en la búsqueda y en las listas, antes de mirarlo a fondo."""
+    youtube = e.get("ie_key") == "Youtube"
+    minis = [m["url"] for m in e.get("thumbnails") or [] if str(m.get("url")).startswith("http")]
+    return {
+        "url": f"https://www.youtube.com/watch?v={e['id']}" if youtube else e.get("url"),
+        "titulo": e.get("title") or e.get("id") or e.get("url"),
+        "autor": e.get("channel") or e.get("uploader"), "duracion": e.get("duration"),
+        "visitas": e.get("view_count"), "directo": e.get("live_status") == "is_live",
+        # las que da YouTube llevan firma y tamaños raros; esta existe siempre
+        "miniatura": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg" if youtube else minis[-1] if minis else None,
+    }
+
+
+def elegibles(entradas):
+    """Los vídeos de una lista para elegir, o None si no tienen cada uno su enlace (varios en una misma publicación)."""
+    if any(e.get("_type") not in ("url", "url_transparent") or not str(e.get("url")).startswith("http") for e in entradas):
+        return None
+    lista = [resumen(e) for e in entradas if e.get("title") not in ("[Private video]", "[Deleted video]")]
+    return lista if lista and len({v["url"] for v in lista}) > 1 else None
+
+
 def buscar_en_youtube(texto, navegador):
     opts = {**opciones_base(navegador), "extract_flat": True}
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(f"ytsearch{MAX_BUSCAR}:{texto}", download=False)
-    return [{
-        "url": f"https://www.youtube.com/watch?v={e['id']}", "titulo": e.get("title") or e["id"],
-        "autor": e.get("channel") or e.get("uploader"), "duracion": e.get("duration"),
-        "visitas": e.get("view_count"), "directo": e.get("live_status") == "is_live",
-        # las del buscador llevan firma y tamaños raros; esta existe siempre
-        "miniatura": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg",
-    } for e in info.get("entries") or [] if e and e.get("id")]
+    return [resumen(e) for e in info.get("entries") or [] if e and e.get("id")]
 
 
 class Caratula(EmbedThumbnailPP):
@@ -282,7 +300,7 @@ def identificar(trabajo):
     info = analizar(trabajo["url"], trabajo["navegador"])
     trabajo.update(titulo=info["titulo"][:300], miniatura=info["miniatura"], cantidad=info["cantidad"])
     if info["cantidad"] > MAX_RAPIDA:
-        raise ErrorUsuario(f"Es una lista de {info['cantidad']} vídeos. Pega solo ese enlace para bajarla entera.")
+        raise ErrorUsuario(f"Es una lista de {info['cantidad']} vídeos. Pega solo ese enlace para elegir cuáles.")
     if trabajo["calidad"] == "discord" and (info["duracion"] or 0) > MAX_LIMITE:  # mejor saberlo antes de bajarlo
         raise ErrorUsuario(f"Dura demasiado para Discord: como mucho {MAX_LIMITE // 60} minutos.")
 
@@ -564,6 +582,11 @@ def leer_calidad(datos):
     return calidad
 
 
+def leer_miniatura(datos):
+    mini = str(datos.get("miniatura") or "")[:2000]
+    return mini if re.match(r"https?://", mini) else None
+
+
 def leer_trozo(datos):
     trozo = datos.get("trozo")
     if not trozo:
@@ -699,9 +722,8 @@ def listar():
 @app.post("/api/trabajos")
 def crear():
     datos, url, navegador = leer_peticion()
-    mini = str(datos.get("miniatura") or "")[:2000]
     t = encolar(url, leer_calidad(datos), navegador, titulo=str(datos.get("titulo") or url)[:300],
-                miniatura=mini if re.match(r"https?://", mini) else None,
+                miniatura=leer_miniatura(datos),
                 cantidad=2 if datos.get("lista") else 1, trozo=leer_trozo(datos))
     return jsonify(publico(t)), 201
 
@@ -709,7 +731,10 @@ def crear():
 @app.post("/api/varios")
 def crear_varios():
     datos = request.get_json()
-    urls = datos.get("urls") if isinstance(datos, dict) else None
+    # «videos» son los elegidos de una lista: ya se sabe el título. «urls», enlaces sueltos
+    videos = datos.get("videos") if isinstance(datos, dict) else None
+    urls = [isinstance(v, dict) and v.get("url") for v in videos] if isinstance(videos, list) else \
+        datos.get("urls") if isinstance(datos, dict) else None
     if not isinstance(urls, list) or not urls:
         raise ErrorUsuario("Petición incorrecta.")
     if len(urls) > MAX_ENLACES:
@@ -717,7 +742,11 @@ def crear_varios():
     urls = [leer_url({"url": u}) for u in urls]
     calidad, navegador = leer_calidad(datos), leer_navegador(datos)
     tanda = uuid.uuid4().hex
-    return jsonify([publico(encolar(u, calidad, navegador, titulo=u[:300], rapida=True, tanda=tanda)) for u in urls]), 201
+    if not videos:
+        return jsonify([publico(encolar(u, calidad, navegador, titulo=u[:300], rapida=True, tanda=tanda)) for u in urls]), 201
+    # para Discord se mira antes, por si dura demasiado
+    return jsonify([publico(encolar(u, calidad, navegador, titulo=str(v.get("titulo") or u)[:300], miniatura=leer_miniatura(v),
+                                    rapida=calidad == "discord", tanda=tanda)) for u, v in zip(urls, videos)]), 201
 
 
 def encolar(url, calidad, navegador, titulo, miniatura=None, cantidad=1, rapida=False, tanda=None, atajo=False,

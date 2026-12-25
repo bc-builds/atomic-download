@@ -65,7 +65,13 @@ dialog #cerrarGif { width: 100%; margin: 10px 0 0; min-height: 44px; }
 #resultados .cabeza .accion { border-width: 0 0 0 1px; margin: 0; min-height: 44px; flex-shrink: 0; }
 #resultados h2 { font-size: 13px; padding: 8px 0; }
 #resultados ul { margin: 0; padding: 0; list-style: none; max-height: 560px; overflow-y: auto; }
-#resultados li { border-top: 1px solid var(--b); }
+#resultados li { border-top: 1px solid var(--b); display: flex; }
+#resultados li .marca { flex: none; display: grid; place-items: center; width: 52px; margin: 0; padding: 0; cursor: pointer; }
+.marca input:focus-visible { outline: 2px solid var(--b); outline-offset: 3px; }
+#tanda { display: flex; border-top: 1px solid var(--b); }
+#tanda > * { height: 58px; margin: 0; border-width: 0 0 0 1px; }
+#tanda > :first-child { border-left: 0; }
+#tanda select { flex: 1; min-width: 0; padding: 0 14px; font-size: 13px; }
 .resultado { display: grid; grid-template-columns: 144px 1fr; gap: 16px; width: 100%; padding: 8px; border: 0; text-align: left; letter-spacing: 0; align-items: center; }
 .resultado .trama { aspect-ratio: 16/9; }
 .resultado b { display: block; font-size: 14px; font-weight: 600; line-height: 1.5; max-height: 3em; overflow: hidden; overflow-wrap: anywhere; }
@@ -150,7 +156,12 @@ a.accion:hover { background: var(--n); color: var(--b); }
   h1 { font-size: 13.2vw; }
   #ficha { grid-template-columns: 1fr; }
   #ficha .trama { aspect-ratio: 16/9; }
-  .resultado { grid-template-columns: 104px 1fr; gap: 12px; }
+  .resultado { grid-template-columns: 88px 1fr; gap: 12px; padding-left: 0; }
+  #resultados li .marca { width: 44px; }
+  #tanda { flex-wrap: wrap; }
+  #tanda select { height: 48px; }
+  #tanda #todos { height: 48px; }
+  #tanda .lleno { width: 100%; border-width: 1px 0 0; }
   .lleno { padding: 0 18px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

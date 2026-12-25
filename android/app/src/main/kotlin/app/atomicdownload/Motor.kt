@@ -91,11 +91,11 @@ class Trabajo(
 object Motor {
     private const val TAG = "Atomic Download"
     const val CARPETA = "Download/Atomic Download"
-    private const val MAX_LISTA = 50
+    private const val MAX_LISTA = 100
     private const val MAX_BUSCAR = 20
     private const val MAX_HISTORIAL = 200
     private const val MAX_RAPIDA = 10
-    private const val MAX_ENLACES = 50
+    private const val MAX_ENLACES = 100
     private const val LIMITE_DISCORD = 9_500_000  // deja 10 MB en las cuentas gratis
     private const val MAX_DISCORD = 8 * 60
     private val CALIDADES_LISTA = listOf(2160, 1440, 1080, 720, 480, 360)
@@ -309,14 +309,26 @@ object Motor {
         } catch (e: Exception) {
             throw explicar(e, "https://www.youtube.com/")
         }
-        return JSONArray(info.optJSONArray("entries")?.objetos().orEmpty().filter { it.optString("id").isNotEmpty() }.map { e ->
-            fun dato(vararg claves: String) = claves.firstOrNull { !e.isNull(it) }?.let { e.get(it) } ?: JSONObject.NULL
-            JSONObject().put("url", "https://www.youtube.com/watch?v=${e.getString("id")}")
-                .put("titulo", dato("title", "id")).put("autor", dato("channel", "uploader"))
-                .put("duracion", dato("duration")).put("visitas", dato("view_count"))
-                .put("directo", e.optString("live_status") == "is_live")
-                .put("miniatura", "https://i.ytimg.com/vi/${e.getString("id")}/mqdefault.jpg")
-        })
+        return JSONArray(info.optJSONArray("entries")?.objetos().orEmpty().filter { it.optString("id").isNotEmpty() }.map(::resumen))
+    }
+
+    /** Lo que se enseña de un vídeo en la búsqueda y en las listas, antes de mirarlo a fondo. */
+    private fun resumen(e: JSONObject): JSONObject {
+        fun dato(vararg claves: String) = claves.firstOrNull { !e.isNull(it) }?.let { e.get(it) } ?: JSONObject.NULL
+        val youtube = e.optString("ie_key") == "Youtube"
+        val mini = e.optJSONArray("thumbnails")?.objetos()?.map { it.optString("url") }?.lastOrNull { it.startsWith("http") }
+        return JSONObject().put("url", if (youtube) "https://www.youtube.com/watch?v=${e.getString("id")}" else dato("url"))
+            .put("titulo", dato("title", "id", "url")).put("autor", dato("channel", "uploader"))
+            .put("duracion", dato("duration")).put("visitas", dato("view_count"))
+            .put("directo", e.optString("live_status") == "is_live")
+            .put("miniatura", if (youtube) "https://i.ytimg.com/vi/${e.getString("id")}/mqdefault.jpg" else mini ?: JSONObject.NULL)
+    }
+
+    /** Los vídeos de una lista para elegir, o null si no tienen cada uno su enlace (varios en una misma publicación). */
+    private fun elegibles(entradas: List<JSONObject>): JSONArray? {
+        if (entradas.any { !it.optString("_type").startsWith("url") || !it.optString("url").startsWith("http") }) return null
+        val lista = entradas.filter { it.optString("title") !in setOf("[Private video]", "[Deleted video]") }.map(::resumen)
+        return if (lista.distinctBy { it.getString("url") }.size > 1) JSONArray(lista) else null
     }
 
     private fun analizar(url: String): JSONObject {
@@ -343,6 +355,8 @@ object Motor {
                 .put("autor", texto(info, "uploader", "extractor_key"))
                 .put("miniatura", mini?.let { texto(it, "url") })
                 .put("cantidad", entradas.size)
+                .put("total", info.opt("playlist_count"))
+                .put("entradas", elegibles(entradas) ?: JSONObject.NULL)
                 .put("calidades", JSONArray(CALIDADES_LISTA))
         }
         // La calidad es el lado corto, como la entiende yt-dlp: un vertical de 1080x1920 es 1080p
@@ -398,6 +412,19 @@ object Motor {
     }
 
     private fun varios(datos: JSONObject) {
+        // «videos» son los elegidos de una lista: ya se sabe el título. «urls», enlaces sueltos
+        val videos = datos.optJSONArray("videos")?.objetos()
+        if (videos != null) {
+            if (videos.size > MAX_ENLACES) throw ErrorUsuario("Son demasiados: como mucho $MAX_ENLACES enlaces de una vez.")
+            val calidad = leerCalidad(datos)
+            for (v in videos) {
+                val url = leerUrl(v)
+                encolar(Trabajo(url, calidad, (if (v.isNull("titulo")) url else v.getString("titulo")).take(300),
+                    v.optString("miniatura").takeIf { it.startsWith("http") }, lista = false,
+                    rapida = calidad == "discord"))  // para Discord se mira antes, por si dura demasiado
+            }
+            return
+        }
         val urls = datos.getJSONArray("urls")
         if (urls.length() > MAX_ENLACES) throw ErrorUsuario("Son demasiados: como mucho $MAX_ENLACES enlaces de una vez.")
         val calidad = leerCalidad(datos)
@@ -424,7 +451,7 @@ object Motor {
         val n = info.getInt("cantidad")
         t.titulo = info.getString("titulo").take(300)
         t.miniatura = info.optString("miniatura").takeIf { it.startsWith("http") }
-        if (n > MAX_RAPIDA) throw ErrorUsuario("Es una lista de $n vídeos. Pega solo ese enlace en la app para bajarla entera.")
+        if (n > MAX_RAPIDA) throw ErrorUsuario("Es una lista de $n vídeos. Pega solo ese enlace en la app para elegir cuáles.")
         t.lista = n > 1
         if (t.calidad == "discord" && info.optDouble("duracion", 0.0) > MAX_DISCORD)  // mejor saberlo antes de bajarlo
             throw ErrorUsuario("Dura demasiado para Discord: como mucho ${MAX_DISCORD / 60} minutos.")

@@ -10,7 +10,7 @@ Hay dos versiones con la misma interfaz: la de **ordenador** (Python) y la de **
 Al entrar se pega solo el enlace que tengas copiado (en el ordenador, el navegador pide permiso la primera vez;
 Firefox y Safari no lo permiten y hay que pegarlo a mano).
 
-Se pueden pegar varios enlaces a la vez (hasta 50) y bajan todos con la misma calidad. Los MP3 llevan título,
+Se pueden pegar varios enlaces a la vez (hasta 100) y bajan todos con la misma calidad. Los MP3 llevan título,
 artista y carátula.
 
 Los vídeos quedan en MP4 con H.264 y AAC, para que Discord, WhatsApp y demás los enseñen con reproductor; si la web los da
@@ -20,7 +20,7 @@ En el ordenador, **GIF** saca un trozo de hasta 15 segundos de un vídeo ya baja
 
 En Windows, si está instalada [Atomic Sub](https://github.com/bc-builds/atomic-sub), cada vídeo tiene un botón para pasárselo y traducirlo.
 
-Si en vez de un enlace escribes palabras, busca en YouTube y eliges de la lista.
+Si en vez de un enlace escribes palabras, busca en YouTube y eliges de la lista. Si pegas una lista de reproducción, marcas qué vídeos quieres (hasta 100).
 
 «Solo un trozo» baja nada más que el rato que elijas, del 0:30 al 0:50 por ejemplo. Si la web no deja leerlo a trozos, baja todo y lo recorta.
 
