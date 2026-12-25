@@ -101,13 +101,17 @@ try {
     Write-Host "busqueda real: $($v.Count) videos; $($v[0].titulo) / $($v[0].autor) / $($v[0].duracion) s / $($v[0].visitas) visitas"
     Write-Host "miniatura: $((Invoke-WebRequest $v[0].miniatura -TimeoutSec 20).StatusCode)"
   } catch { Write-Host "busqueda real: YouTube no ha querido. $_" }
-  try {
-    $r = (Invoke-WebRequest http://127.0.0.1:8765/api/info -Method Post -ContentType application/json -Body '{"url":"https://www.youtube.com/playlist?list=PLwiyx1dc3P2JR9N8gQaQN_BCvlSlap7re"}' -TimeoutSec 90).Content | ConvertFrom-Json
-    Write-Host "lista real: $($r.titulo), $($r.entradas.Count) para elegir de $($r.total); $($r.entradas[0].titulo) / $($r.entradas[0].duracion) s / $($r.entradas[0].url)"
-  } catch { Write-Host "lista real: YouTube no ha querido. $_" }
+  $lista = $null
+  foreach ($id in 'PLBB231211A4F62143', 'PLzH6n4zXuckpfMu_4Ff8E7Z1behQks5ba', 'PLt5yu3-wZAlSLRHmI1qNm0wjyVNWw1pCU') {
+    try {
+      $r = (Invoke-WebRequest http://127.0.0.1:8765/api/info -Method Post -ContentType application/json -Body "{`"url`":`"https://www.youtube.com/playlist?list=$id`"}" -TimeoutSec 90).Content | ConvertFrom-Json
+      Write-Host "lista real: $($r.titulo), $($r.entradas.Count) para elegir de $($r.total); $($r.entradas[0].titulo) / $($r.entradas[0].duracion) s / $($r.entradas[0].url)"
+      $lista = $id; break
+    } catch { Write-Host "lista real: $id no. $_ $($_.ErrorDetails.Message)" }
+  }
   [V]::SetForegroundWindow((Ventana).MainWindowHandle) | Out-Null; Start-Sleep 1
   [Windows.Forms.SendKeys]::SendWait('^abig buck bunny{ENTER}'); Start-Sleep 12; Captura '7-busqueda'
-  [Windows.Forms.SendKeys]::SendWait('^ahttps://www.youtube.com/playlist?list=PLwiyx1dc3P2JR9N8gQaQN_BCvlSlap7re{ENTER}'); Start-Sleep 12
+  [Windows.Forms.SendKeys]::SendWait("^ahttps://www.youtube.com/playlist?list=$lista{ENTER}"); Start-Sleep 12
   [Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{TAB}'); Start-Sleep 1; Captura '7-lista'
 
   # --- solo un trozo, con otra cosa delante: avisa aunque no haya atajo

@@ -203,6 +203,7 @@ def mensaje_error(e):
         ("sign in", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
         ("log in", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
         ("login", "La web pide iniciar sesión. Elige tu navegador en «usar mi sesión»."),
+        ("playlist does not exist", "Esa lista no existe, o es privada."),
         ("private", "El vídeo es privado."),
         ("no space left", "No queda espacio en el disco."),
     ]

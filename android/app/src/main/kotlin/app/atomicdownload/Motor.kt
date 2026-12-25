@@ -690,6 +690,7 @@ object Motor {
         return ErrorUsuario(when {
             "drm" in t -> "Este vídeo tiene protección DRM y no se puede descargar."
             "unsupported url" in t -> "No encuentro ningún vídeo en ese enlace."
+            "playlist does not exist" in t -> "Esa lista no existe, o es privada."
             "private" in t -> "El vídeo es privado."
             "no space left" in t || "enospc" in t -> "No queda espacio en el móvil."
             "unable to resolve" in t || "failed to resolve" in t || "no address associated" in t -> "No hay conexión a internet."
