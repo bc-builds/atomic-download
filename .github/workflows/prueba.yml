@@ -1,0 +1,13 @@
+name: Prueba de Spotify
+on:
+  push:
+    branches: [prueba-spotify]
+permissions:
+  contents: read
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q yt-dlp && python prueba.py
