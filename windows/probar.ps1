@@ -120,10 +120,29 @@ try {
       $c = Get-Date
       $r = (Invoke-WebRequest http://127.0.0.1:8765/api/info -Method Post -ContentType application/json -Body "{`"url`":`"https://open.spotify.com/$u`"}" -TimeoutSec 120).Content | ConvertFrom-Json
       Write-Host "spotify: $u $($r.titulo), $($r.cantidad); $($r.musica | ConvertTo-Json -Compress) en $([int]((Get-Date) - $c).TotalSeconds) s $($r.url)"
+      $e = @($r.entradas)[0]; if ($e) { $f = [regex]::Match($e.url, '&f=([^&]+)').Groups[1].Value; if ($f) { Write-Host "spotify caratula: $([uri]::UnescapeDataString($f)) $((Invoke-WebRequest ([uri]::UnescapeDataString($f))).RawContentLength) bytes" } }
       $r.entradas | Where-Object duda | ForEach-Object { Write-Host "spotify dudosa: $($_.titulo) => $($_.duda) ($($_.duracion) s)" }
       $r.entradas | Select-Object -First 3 | ForEach-Object { Write-Host "spotify sale: $($_.titulo) => $($_.autor) $($_.duracion) s" }
     } catch { Write-Host "spotify: $u no. $_ $($_.ErrorDetails.Message)" }
   }
+  # una cancion de una lista, de verdad: YouTube suele cerrarle la puerta a GitHub, asi que solo se apunta
+  $id = $null
+  try {
+    $antes = @(Get-ChildItem $carpeta -Filter *.mp3).FullName
+    $r = (Invoke-WebRequest http://127.0.0.1:8765/api/info -Method Post -ContentType application/json -Body '{"url":"https://open.spotify.com/playlist/78Lg6HmUqlTnmipvNxc536"}' -TimeoutSec 60).Content | ConvertFrom-Json
+    $v = @($r.entradas | Where-Object { -not $_.duda })[1]
+    $id = @(Invoke-RestMethod http://127.0.0.1:8765/api/varios -Method Post -ContentType application/json -Body (@{ videos = @(@{ url = $v.url; titulo = $v.titulo; miniatura = $v.miniatura }); calidad = 'audio' } | ConvertTo-Json -Depth 4))[0].id
+    for ($i = 0; $i -lt 120; $i++) { $x = @(Lista) | Where-Object id -eq $id; if ($x.estado -in 'listo', 'error') { break }; Start-Sleep 0.5 }
+    Write-Host "spotify baja: $($x.titulo) $($x.estado) $($x.error)"
+    $nuevo = Get-ChildItem $carpeta -Filter *.mp3 | Where-Object { $_.FullName -notin $antes } | Select-Object -First 1
+    if ($nuevo) {
+      $ffm = (Get-ChildItem "$app\python" -Recurse -Filter 'ffmpeg*.exe' | Select-Object -First 1).FullName
+      (& $ffm -hide_banner -i $nuevo.FullName 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'title|artist|Duration|Video' } | ForEach-Object { Write-Host "spotify mp3: $($_.Trim())" }
+      Remove-Item -LiteralPath $nuevo.FullName
+    }
+  } catch { Write-Host "spotify baja: no. $_" }
+  $global:LASTEXITCODE = 0
+  if ($id) { Invoke-RestMethod "http://127.0.0.1:8765/api/trabajos/$id" -Method Delete | Out-Null }
   [V]::SetForegroundWindow((Ventana).MainWindowHandle) | Out-Null; Start-Sleep 1
   [Windows.Forms.SendKeys]::SendWait('^abig buck bunny{ENTER}'); Start-Sleep 12; Captura '7-busqueda'
   [Windows.Forms.SendKeys]::SendWait("^ahttps://www.youtube.com/playlist?list=$lista{ENTER}"); Start-Sleep 12

@@ -84,11 +84,7 @@ class AtomicSpotifyIE(InfoExtractor):
         if tipo in ("episode", "show"):
             raise ExtractorError("De Spotify solo puedo con canciones, discos y listas, no con pódcast.", expected=True)
 
-        pagina = self._download_webpage(f"https://open.spotify.com/embed/{tipo}/{ident}", ident, expected_status=404)
-        props = self._search_nextjs_data(pagina, ident)["props"]["pageProps"]
-        if props.get("status") == 404:
-            raise ExtractorError("Eso no existe en Spotify, o es una lista privada.", expected=True)
-        todo = props["state"]["data"]["entity"]
+        todo = self.mirar(tipo, ident)
         nombre = todo.get("name") or todo.get("title")
         canciones = [self.leer(c, todo if tipo == "album" else None, n)
                      for n, c in enumerate(todo.get("trackList") or [todo], 1) if c.get("entityType", "track") == "track"]
@@ -102,13 +98,30 @@ class AtomicSpotifyIE(InfoExtractor):
             if not entradas or entradas[0]["duda"]:
                 raise ExtractorError(f"No encuentro claro «{self.titulo(canciones[0])}» en YouTube. Búscala escribiendo su nombre.", expected=True)
             return self.url_result(entradas[0]["url"], AtomicSpotifyIE)
-        if not self.get_param("extract_flat"):  # se baja sin haber podido elegir: solo lo seguro
+        if not self.solo_mirar():  # se baja sin haber podido elegir: solo lo seguro
             entradas = [e for e in entradas if not e["duda"]]
         if not entradas:
             raise ExtractorError("No encuentro esas canciones en YouTube.", expected=True)
         return self.playlist_result(entradas, ident, nombre, uploader="Spotify", atomic_musica={
             "dudosas": sum(bool(e["duda"]) for e in entradas), "faltan": faltan + len(canciones) - len(entradas),
             "tope": tipo == "playlist" and len(todo["trackList"]) >= TOPE})
+
+    def solo_mirar(self):
+        """Se está eligiendo, no bajando. En la línea de comandos bajar es «discard_in_playlist», no vacío."""
+        return self.get_param("extract_flat") in (True, "in_playlist")
+
+    def mirar(self, tipo, ident):
+        pagina = self._download_webpage(f"https://open.spotify.com/embed/{tipo}/{ident}", ident, expected_status=404)
+        props = self._search_nextjs_data(pagina, ident)["props"]["pageProps"]
+        if props.get("status") == 404:
+            raise ExtractorError("Eso no existe en Spotify, o es una lista privada.", expected=True)
+        return props["state"]["data"]["entity"]
+
+    @staticmethod
+    def caratula(cosa):
+        """La más grande del disco. Las listas no la traen por canción."""
+        fotos = (cosa.get("visualIdentity") or {}).get("image") or []
+        return max(fotos, key=lambda f: f.get("maxWidth") or 0)["url"] if fotos else None
 
     @staticmethod
     def leer(c, disco, n):
@@ -118,7 +131,8 @@ class AtomicSpotifyIE(InfoExtractor):
         if not titulo or not artistas:
             return None
         return {"id": c["uri"].rsplit(":", 1)[-1], "titulo": titulo, "artistas": artistas, "duracion": (c.get("duration") or 0) / 1000,
-                "disco": disco and (disco.get("name") or disco.get("title")), "n": n if disco else None}
+                "disco": disco and (disco.get("name") or disco.get("title")), "n": n if disco else None,
+                "foto": AtomicSpotifyIE.caratula(disco or c)}
 
     @staticmethod
     def titulo(c):
@@ -152,6 +166,8 @@ class AtomicSpotifyIE(InfoExtractor):
         datos = {"v": v["id"], "t": c["titulo"], "a": "\n".join(c["artistas"])}
         if c["disco"]:
             datos.update(d=c["disco"], n=c["n"])
+        if c["foto"]:
+            datos["f"] = c["foto"]
         return self.url_result(
             f"https://open.spotify.com/track/{c['id']}#{urllib.parse.urlencode(datos)}", AtomicSpotifyIE, v["id"], self.titulo(c),
             channel=v.get("channel") or v.get("uploader"), duration=v.get("duration"), view_count=v.get("view_count"),
@@ -162,7 +178,16 @@ class AtomicSpotifyIE(InfoExtractor):
         c = {"titulo": e.get("t") or "", "artistas": [a for a in e.get("a", "").split("\n") if a]}
         suyo = {"webpage_url": url}
         if c["titulo"] and c["artistas"]:
-            suyo.update(title=self.titulo(c), track=c["titulo"], artists=c["artistas"], artist=", ".join(c["artistas"]))
+            suyo.update(title=self.titulo(c), track=c["titulo"], artists=c["artistas"])
         if e.get("d"):
             suyo.update(album=e["d"], track_number=int(e["n"]) if e.get("n", "").isdigit() else None)
+        foto = e.get("f")
+        if not foto and not self.solo_mirar():  # viene de una lista: se mira al bajarla
+            try:
+                foto = self.caratula(self.mirar("track", self._match_valid_url(url)["id"]))
+            except Exception as x:
+                self.report_warning(f"sin la carátula de Spotify: {x}")
+        if re.fullmatch(r"https://[\w.-]+\.(spotifycdn\.com|scdn\.co)/image/\w+", foto or ""):
+            suyo["thumbnails"] = [  # se usa la última que se deje bajar
+                {"url": f"https://i.ytimg.com/vi/{e['v']}/hqdefault.jpg", "preference": 0}, {"url": foto, "preference": 1}]
         return self.url_result(f"https://www.youtube.com/watch?v={e['v']}", "Youtube", e["v"], url_transparent=True, **suyo)

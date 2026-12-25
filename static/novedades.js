@@ -1,6 +1,7 @@
 // Lo que se cuenta una vez tras actualizar. Las nuevas, arriba y con el número siguiente.
 // «pc» y «movil»: lo que ha cambiado en cada uno; si falta, ahí no se enseña nada.
 const NOVEDADES = [
+  { n: 10, pc: ['Los MP3 de Spotify llevan la carátula del disco.'], movil: ['Los MP3 de Spotify llevan la carátula del disco.'] },
   { n: 9, pc: ['Spotify: pega una canción, un disco o una lista. Busca cada una en YouTube y la baja en MP3.'], movil: ['Spotify: pega o comparte una canción, un disco o una lista. Busca cada una en YouTube y la baja en MP3.'] },
   { n: 8, pc: ['Quitar los patrocinios de YouTube: se activa en Ajustes.'], movil: ['Quitar los patrocinios de YouTube: se activa en Ajustes.'] },
   { n: 7, pc: ['Listas: elige qué vídeos bajar, hasta 100.', 'En la búsqueda, marca varios y bájalos de golpe.'], movil: ['Listas: elige qué vídeos bajar, hasta 100.', 'En la búsqueda, marca varios y bájalos de golpe.'] },

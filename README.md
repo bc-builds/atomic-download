@@ -23,7 +23,7 @@ En Windows, si está instalada [Atomic Sub](https://github.com/bc-builds/atomic-
 Si en vez de un enlace escribes palabras, busca en YouTube y eliges de la lista. Si pegas una lista de reproducción, marcas qué vídeos quieres (hasta 100).
 
 Con un enlace de Spotify (canción, disco o lista pública, hasta 100) mira qué canciones son, busca cada una en YouTube y las baja
-de ahí con su título y artista. El sonido no sale de Spotify. Las que no están claras salen sin marcar.
+de ahí con su título, su artista y la carátula del disco. El sonido no sale de Spotify. Las que no están claras salen sin marcar.
 
 «Solo un trozo» baja nada más que el rato que elijas, del 0:30 al 0:50 por ejemplo. Si la web no deja leerlo a trozos, baja todo y lo recorta.
 
