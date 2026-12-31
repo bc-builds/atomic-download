@@ -40,6 +40,11 @@ En Windows, lo que acaba de bajar se queda copiado: en Discord basta con Ctrl+V.
 [Releases](https://github.com/bc-builds/atomic-download/releases) y ábrelo. Lo lleva todo dentro. Lo compila y lo prueba
 GitHub (`.github/workflows/windows.yml`); las pantallas salen de `windows/arte/generar.js`.
 
+**Mac (macOS 12 o más nuevo):** descarga el `.dmg` de las [Releases](https://github.com/bc-builds/atomic-download/releases) que
+empiezan por `mac-v`: `Apple-Silicon` si tiene chip M1 o más nuevo, `Intel` si es de los de antes. Ábrelo y arrastra la app a Aplicaciones.
+No está firmada por Apple, así que la primera vez no la deja abrir: Ajustes del Sistema, Privacidad y seguridad, **Abrir igualmente**.
+Lo compila y lo prueba GitHub (`.github/workflows/mac.yml`). No tiene atajo de teclado ni segundo plano.
+
 **A mano (Windows, Mac o Linux):**
 
 Necesitas Python 3.10 o más nuevo. La primera vez tarda un poco porque instala lo que falta (ffmpeg incluido).
