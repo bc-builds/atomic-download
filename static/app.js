@@ -3,8 +3,9 @@ let local = false, atomicSub = false, atomicPlayer = !!window.Nativo?.conPlayer?
 
 // En la app de Android no hay servidor: se habla con Kotlin a través de «Nativo»
 const nativo = window.Nativo, pendientes = new Map();
-// En la versión instalada de Windows, la ventana da acceso a un par de cosas de Python (windows/escritorio.py)
+// En la versión instalada (Windows y Mac), la ventana da acceso a un par de cosas de Python (windows/escritorio.py)
 const ventana = () => window.pywebview?.api;
+const PEGAR = /^Mac/.test(navigator.platform) ? 'Cmd+V' : 'Ctrl+V';
 let turno = 0;
 function responder(n, r) { pendientes.get(n)?.(r); pendientes.delete(n); }
 
@@ -354,7 +355,7 @@ function textoEstado(t) {
     return t.calidad === 'discord' ? 'Ajustando para que quepa en Discord' : 'Convirtiendo a MP4 para que se vea en todas partes';
   }
   return { 'en cola': 'En cola', esperando: 'Esperando al wifi', preparando: 'Preparando…', procesando: 'Montando archivo…',
-    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', gif: 'GIF', discord: 'para Discord' }[t.calidad] || t.calidad + 'p') + (t.trozo && t.calidad !== 'gif' ? ` / ${reloj(t.trozo[0])} a ${reloj(t.trozo[1])}` : '') + (t.patrocinio > 0 ? ` / sin ${reloj(Math.round(t.patrocinio))} de patrocinio` : t.patrocinio < 0 ? ' / no he podido mirar si lleva patrocinio' : '') + (t.copiado ? ' / copiado, pégalo con Ctrl+V' : ''), cancelado: 'Cancelado', error: t.error }[t.estado];
+    listo: 'Guardado / ' + ({ max: 'máxima', audio: 'MP3', gif: 'GIF', discord: 'para Discord' }[t.calidad] || t.calidad + 'p') + (t.trozo && t.calidad !== 'gif' ? ` / ${reloj(t.trozo[0])} a ${reloj(t.trozo[1])}` : '') + (t.patrocinio > 0 ? ` / sin ${reloj(Math.round(t.patrocinio))} de patrocinio` : t.patrocinio < 0 ? ' / no he podido mirar si lleva patrocinio' : '') + (t.copiado ? ` / copiado, pégalo con ${PEGAR}` : ''), cancelado: 'Cancelado', error: t.error }[t.estado];
 }
 
 function casilla(t) {
@@ -388,7 +389,7 @@ function actualizar(e, t) {
     a.href = `/api/trabajos/${t.id}/archivo/${i}` + (local ? '?ver=1' : '');
     if (local) a.target = '_blank';
     if (nativo) a.onclick = ev => { ev.preventDefault(); nativo.abrir(t.id, i); };
-    else if (local) a.onclick = ev => {   // en la ventana propia, con el reproductor de Windows
+    else if (local) a.onclick = ev => {   // en la ventana propia, con el reproductor del sistema
       if (!ventana()) return;
       ev.preventDefault();
       api(`/api/trabajos/${t.id}/abrir/${i}`, 'POST', {}).catch(err => avisar(err.message));
@@ -493,6 +494,7 @@ async function cargarAjustes() {
   $('sinPatrocinio').checked = !!a.sinPatrocinio;
   $('ajustesMovil').hidden = !nativo;
   $('ajusteCopiar').hidden = a.copiar == null;
+  $('ajusteCopiar').querySelector('span').textContent = `Copiar el vídeo al terminar, para pegarlo con ${PEGAR}`;
   $('ajusteAtajo').hidden = a.atajo == null;
   $('atajo').checked = !!a.atajo;
   $('detalleAtajo').hidden = !a.atajo;

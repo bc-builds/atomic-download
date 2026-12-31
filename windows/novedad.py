@@ -1,9 +1,11 @@
-"""Versiones nuevas en Windows: mira en GitHub, baja el instalador, comprueba que es el publicado y lo instala."""
+"""Versiones nuevas en Windows y Mac: mira en GitHub, baja el instalador, comprueba que es el publicado y lo instala."""
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
+import sys
 import threading
 import urllib.request
 from pathlib import Path
@@ -12,6 +14,10 @@ AQUI = Path(__file__).resolve().parent
 REPOSITORIO = "bc-builds/atomic-download"
 # Con el repo en privado GitHub no enseña nada y no hay aviso
 LISTA = os.environ.get("ATOMIC_DOWNLOAD_VERSIONES") or f"https://api.github.com/repos/{REPOSITORIO}/releases?per_page=30"
+
+# cómo empieza la etiqueta y cómo acaba el archivo de este sistema
+ETIQUETA, ACABA = ("mac-v", "-Apple-Silicon.dmg" if platform.machine() == "arm64" else "-Intel.dmg") if sys.platform == "darwin" \
+    else ("pc-v", ".exe")
 
 
 def numeros(texto):
@@ -38,10 +44,10 @@ def buscar(estricto=False):
             raise
         return None
     mejor = None
-    for v in lista:  # las del móvil van en el mismo sitio, sin «pc-»
-        exe = next((a for a in v.get("assets") or [] if a["name"].endswith(".exe")), None)
-        if v["tag_name"].startswith("pc-v") and not v.get("draft") and exe and (exe.get("digest") or "").startswith("sha256:"):
-            n = v["tag_name"].removeprefix("pc-v")
+    for v in lista:  # las del móvil van en el mismo sitio, sin nada delante de la «v»
+        exe = next((a for a in v.get("assets") or [] if a["name"].endswith(ACABA)), None)
+        if v["tag_name"].startswith(ETIQUETA) and not v.get("draft") and exe and (exe.get("digest") or "").startswith("sha256:"):
+            n = v["tag_name"].removeprefix(ETIQUETA)
             if numeros(n) > numeros(mejor["version"] if mejor else mia):
                 mejor = {"version": n, "url": exe["browser_download_url"], "sha256": exe["digest"].removeprefix("sha256:")}
     return mejor
@@ -63,7 +69,7 @@ class Actualizador:
 
     def bajar(self, nueva):
         """Deja el instalador en disco, comprobado, y devuelve dónde está."""
-        exe = self.carpeta / f"Atomic-Download-Instalador-{nueva['version']}.exe"
+        exe = self.carpeta / f"Atomic-Download-Instalador-{nueva['version']}{Path(ACABA).suffix}"
         with self.cerrojo:
             if not (exe.is_file() and suma(exe) == nueva["sha256"]):
                 shutil.rmtree(self.carpeta, ignore_errors=True)
@@ -93,6 +99,14 @@ class Actualizador:
             self.lista = (nueva, self.carpeta)
             print(f"Versión {nueva['version']} lista para instalarse", flush=True)
 
+    def lanzar(self, exe, reabrir):
+        subprocess.Popen([str(exe), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ACTUALIZAR=1",
+                          f"/REABRIR={int(reabrir)}"], cwd=str(self.carpeta))
+
+    def abrir(self, nueva):
+        """El botón «Actualizar»."""
+        subprocess.Popen([str(self.bajar(nueva))])
+
     def instalar_sola(self, reabrir):
         """Lanza el instalador sin ventanas; él cierra la app. True si lo ha lanzado."""
         if not self.lista:
@@ -101,8 +115,7 @@ class Actualizador:
         try:
             exe = self.bajar(nueva)  # por si alguien lo ha tocado desde que se bajó
             self.apuntes.write_text(f"{nueva['version']} {self.intentos(nueva['version']) + 1}", encoding="utf-8")
-            subprocess.Popen([str(exe), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ACTUALIZAR=1",
-                              f"/REABRIR={int(reabrir)}"], cwd=str(self.carpeta))
+            self.lanzar(exe, reabrir)
         except (OSError, ValueError) as e:
             print(f"No se ha podido actualizar sola: {e}", flush=True)
             return False

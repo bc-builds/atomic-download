@@ -843,7 +843,7 @@ def quitar(id):
 
 @app.post("/api/trabajos/<id>/borrar")
 def borrar(id):
-    """Borra los archivos y los quita del muro. En Windows van a la papelera."""
+    """Borra los archivos y los quita del muro. En Windows y Mac van a la papelera."""
     request.get_json()
     if not es_local():
         abort(403)
@@ -892,16 +892,19 @@ def carpeta(id):
 
 @app.post("/api/trabajos/<id>/abrir/<int:n>")
 def abrir(id, n):
-    """Abre el archivo con el reproductor de Windows. Lo usa la versión instalada."""
+    """Abre el archivo con el programa de siempre. Lo usan las versiones instaladas."""
     request.get_json()
-    if not es_local() or sys.platform != "win32":
+    if not es_local() or sys.platform not in ("win32", "darwin"):
         abort(403)
     t = trabajos.get(id)
     if not t or n >= len(t["archivos"]) or not os.path.isfile(t["archivos"][n]):
         raise ErrorUsuario("El archivo ya no está: lo has movido o borrado.")
     try:
-        os.startfile(t["archivos"][n])
-    except OSError:
+        if sys.platform == "darwin":
+            subprocess.run(["open", t["archivos"][n]], check=True, capture_output=True)
+        else:
+            os.startfile(t["archivos"][n])
+    except (OSError, subprocess.CalledProcessError):
         raise ErrorUsuario("No tienes ningún programa que abra este archivo.")
     return "", 204
 

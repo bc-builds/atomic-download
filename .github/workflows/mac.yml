@@ -1,0 +1,68 @@
+name: Instalador de Mac
+
+on:
+  push:
+    branches: [main, instalador]  # en «instalador» se prueba sin publicar
+    paths: ["app.py", "portapapeles.py", "atomicsub.py", "atomicplayer.py", "requirements.txt", "static/**", "complementos/**", "windows/escritorio.py", "windows/novedad.py", "windows/requisitos.txt", "mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: write
+
+env:
+  VERSION: 1.9.${{ github.run_number }}
+
+jobs:
+  montar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { maquina: macos-latest, cpu: Apple-Silicon }
+          - { maquina: macos-15-intel, cpu: Intel }
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Montar la app y el .dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash mac/montar.sh "$VERSION"
+
+      - name: Probarlo de verdad
+        run: PYTHONUNBUFFERED=1 python3 mac/probar.py salida/*.dmg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dmg-${{ matrix.cpu }}
+          path: salida/*.dmg
+
+      - name: Capturas a una rama (solo en pruebas)
+        if: always() && github.ref == 'refs/heads/instalador'
+        run: |
+          mkdir -p capturas && cd capturas
+          git init -q -b capturas
+          git add .
+          git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -m "Capturas de ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" capturas:capturas-mac-${{ matrix.cpu }}
+
+  # Aparte de las de Android: la app del móvil mira la «latest», que tiene que seguir siendo suya
+  publicar:
+    needs: montar
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: salida
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "mac-v$VERSION" salida/*.dmg -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Atomic Download para Mac $VERSION" --latest=false \
+            --notes "Apple-Silicon es para los Mac con chip M1 o más nuevo; Intel, para los de antes. Ábrelo y arrastra la app a Aplicaciones. La primera vez macOS la frena: Ajustes del Sistema, Privacidad y seguridad, Abrir igualmente."

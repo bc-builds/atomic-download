@@ -163,6 +163,8 @@ def mantener_al_dia(actualizador, escritorio, atomic):
 class Escritorio:
     """La ventana y lo que la rodea: esconderse, el atajo y los avisos. Solo en la copia que lleva el servidor."""
 
+    PEGAR = "Ctrl+V"
+
     def __init__(self, atomic):
         self.atomic, self.ventana, self.fondo, self.saliendo = atomic, None, False, False
         self.empezada = threading.Event()  # ya tiene ventana, o se sabe que no la habrá
@@ -261,7 +263,7 @@ class Escritorio:
         for t in tanda:
             t["avisado"] = True
         mal = [t for t in tanda if t["estado"] == "error"]
-        pegar = " Ya puedes pegarlo con Ctrl+V." if any(t.get("copiado") for t in tanda) else ""
+        pegar = f" Ya puedes pegarlo con {self.PEGAR}." if any(t.get("copiado") for t in tanda) else ""
         if len(tanda) == 1:
             self.icono.avisar("No se ha podido bajar" if mal else "Listo", mal[0]["error"] if mal else tanda[0]["titulo"] + "." + pegar)
         else:
@@ -394,7 +396,7 @@ def main(en_fondo=False):
         if not nueva:
             raise atomic.ErrorUsuario("Ya tienes la última versión.")
         try:
-            subprocess.Popen([str(actualizador.bajar(nueva))])
+            actualizador.abrir(nueva)
         except (OSError, ValueError) as e:
             print(f"No se ha podido actualizar: {e}", flush=True)
             raise atomic.ErrorUsuario("No he podido bajar la versión nueva. Prueba más tarde.")

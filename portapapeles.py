@@ -1,11 +1,13 @@
-"""Portapapeles de Windows: copia archivos como el Explorador (en Discord basta con Ctrl+V) y lee texto."""
+"""Portapapeles de Windows y Mac: copia archivos como el Explorador o Finder (en Discord basta con pegar) y lee texto."""
 import ctypes
+import importlib.util
 import struct
 import sys
 import threading
 import time
 
-DISPONIBLE = sys.platform == "win32"
+MAC = sys.platform == "darwin" and importlib.util.find_spec("AppKit") is not None  # lo trae la versión instalada
+DISPONIBLE = sys.platform == "win32" or MAC
 _uno = threading.Lock()
 
 
@@ -92,3 +94,26 @@ def a_la_papelera(rutas):
     error = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
     if error or op.abortado:
         raise OSError(f"SHFileOperation: {error}")
+
+
+if MAC:
+    def copiar(rutas):  # noqa: F811
+        from AppKit import NSURL, NSPasteboard
+        with _uno:
+            p = NSPasteboard.generalPasteboard()
+            p.clearContents()
+            if not p.writeObjects_([NSURL.fileURLWithPath_(r) for r in rutas]):
+                raise OSError("el portapapeles no lo acepta")
+
+    def leer():  # noqa: F811
+        from AppKit import NSPasteboard, NSPasteboardTypeString
+        with _uno:
+            texto = NSPasteboard.generalPasteboard().stringForType_(NSPasteboardTypeString)
+        return str(texto)[:100_000] if texto else None
+
+    def a_la_papelera(rutas):  # noqa: F811
+        from AppKit import NSURL, NSFileManager
+        for r in rutas:
+            bien, _, error = NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(NSURL.fileURLWithPath_(r), None, None)
+            if not bien:
+                raise OSError(str(error))
